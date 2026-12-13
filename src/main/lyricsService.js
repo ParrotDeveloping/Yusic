@@ -13,7 +13,7 @@ import {
 export { cleanTrackMetadataForLyrics, findActiveLyricIndex, parseLrc, selectBestLyricsCandidate };
 
 const LRCLIB_BASE = 'https://lrclib.net';
-const USER_AGENT = 'Yusic/1.0.4 (https://github.com/ParrotDeveloping/Yusic)';
+const USER_AGENT = 'Yusic/1.0.5 (https://github.com/ParrotDeveloping/Yusic)';
 
 function buildTrackKey(track = {}) {
   if (track.id) return String(track.id);

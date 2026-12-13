@@ -173,5 +173,45 @@ test('YusicStore persists Spotify scopes and hybrid localTrackIds inside externa
     'user-top-read'
   ]);
   reloaded.clearSpotifyTokens();
+  assert.equal(reloaded.getSpotifyAuth().accessToken, '');
   assert.deepEqual(reloaded.getSpotifyAuth().scopes, []);
+});
+
+test('YusicStore supports in-app folders, download speed settings, and recent default sort', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yusic-store-folders-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const dbPath = path.join(dir, 'yusic-db.json');
+  const store = new YusicStore(dbPath);
+
+  assert.equal(store.getSettings().librarySortBy, 'recent');
+  assert.equal(store.getSettings().downloadSpeedLimitKbps, 0);
+  assert.equal(store.getSettings().downloadConcurrentFragments, 4);
+
+  store.updateSettings({
+    librarySortBy: 'artist',
+    downloadSpeedLimitKbps: 2048,
+    downloadConcurrentFragments: 8
+  });
+
+  const f1 = store.createFolder('Arabada');
+  const f2 = store.createFolder('Spor');
+  store.addTracksToFolder(f1.id, ['t1', 't2', 't1']);
+  store.addTracksToFolder(f2.id, ['t2'], { moveFromFolderId: f1.id });
+  store.renameFolder(f1.id, 'Gece Sürüşü');
+
+  const reloaded = new YusicStore(dbPath);
+  assert.equal(reloaded.getSettings().librarySortBy, 'artist');
+  assert.equal(reloaded.getSettings().downloadSpeedLimitKbps, 2048);
+  assert.equal(reloaded.getSettings().downloadConcurrentFragments, 8);
+
+  const folders = reloaded.getFolders();
+  assert.deepEqual(folders.find((f) => f.id === f1.id)?.name, 'Gece Sürüşü');
+  assert.deepEqual(folders.find((f) => f.id === f1.id)?.trackIds, ['t1']);
+  assert.deepEqual(folders.find((f) => f.id === f2.id)?.trackIds, ['t2']);
+
+  reloaded.removeTracksFromFolder(f2.id, ['t2']);
+  assert.deepEqual(reloaded.getFolders().find((f) => f.id === f2.id)?.trackIds, []);
+  reloaded.deleteFolder(f2.id);
+  assert.equal(reloaded.getFolders().length, 1);
 });

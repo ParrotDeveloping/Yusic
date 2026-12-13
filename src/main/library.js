@@ -354,7 +354,7 @@ export class LibraryManager extends EventEmitter {
     return candidate;
   }
 
-  async importFiles(sourceFilePaths = []) {
+  async importFiles(sourceFilePaths = [], { includeExisting = false } = {}) {
     this._ensureDirs();
     const imported = [];
     for (const srcPath of sourceFilePaths) {
@@ -363,8 +363,19 @@ export class LibraryManager extends EventEmitter {
 
       const resolvedSrc = path.resolve(srcPath);
       const resolvedMuzik = path.resolve(this.muzikDir);
-      // Skip if file is already inside muzikDir
+      // Skip copy if file is already inside muzikDir
       if (resolvedSrc.toLowerCase().startsWith(resolvedMuzik.toLowerCase() + path.sep)) {
+        if (includeExisting) {
+          let existingRecord = this.getTrackByPath(resolvedSrc);
+          if (!existingRecord) {
+            existingRecord = await this._readTrackRecord(resolvedSrc);
+            if (existingRecord) {
+              this.tracksById.set(existingRecord.id, existingRecord);
+              this.idByRelPath.set(existingRecord.relPath.toLowerCase(), existingRecord.id);
+            }
+          }
+          if (existingRecord) imported.push(existingRecord);
+        }
         continue;
       }
 

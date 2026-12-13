@@ -86,20 +86,21 @@ async function initBackend() {
   });
   serverInfo = await streamServer.start();
 
+  spotifyAccount = new SpotifyAccountManager({
+    store,
+    openExternalFn: (url) => shell.openExternal(url)
+  });
+
   downloader = new DownloadManager({
     muzikDir: paths.muzikDir,
     tmpDir: paths.tmpDir,
     library,
     store,
+    spotifyAccount,
     ytDlpPath: toolsStatus.ytDlpPath,
     ffmpegPath: toolsStatus.ffmpegPath,
     ffmpegDir: toolsStatus.ffmpegDir,
     nodePath: toolsStatus.nodePath
-  });
-
-  spotifyAccount = new SpotifyAccountManager({
-    store,
-    openExternalFn: (url) => shell.openExternal(url)
   });
 
   lyricsService = new LyricsService({
@@ -144,6 +145,7 @@ function registerIpc() {
       serverToken: serverInfo.token,
       tracks: library.getTracks(),
       playlists: store.getPlaylists(),
+      folders: store.getFolders(),
       settings: store.getSettings(),
       trackSpeedOverrides: store.getTrackSpeedOverrides(),
       externalListPrefs: store.getExternalListPrefs(),
@@ -188,6 +190,7 @@ function registerIpc() {
     const ok = await library.deleteTrackFile(trackId);
     if (ok) {
       broadcast('yusic:event:playlistsUpdated', store.getPlaylists());
+      broadcast('yusic:event:foldersUpdated', store.getFolders());
     }
     return ok;
   });
@@ -269,6 +272,68 @@ function registerIpc() {
     const pl = store.reorderPlaylistTracks(playlistId, orderedTrackIds);
     broadcast('yusic:event:playlistsUpdated', store.getPlaylists());
     return pl;
+  });
+
+  ipcMain.handle('yusic:playlists:pickAndAddMp3', async (_event, playlistId) => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Playliste Aktarılacak MP3 / Ses Dosyalarını Seç',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        {
+          name: 'MP3 ve Ses Dosyaları',
+          extensions: ['mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'opus', 'webm', 'wma']
+        }
+      ]
+    });
+    if (res.canceled || res.filePaths.length === 0) {
+      return { canceled: true, addedCount: 0, importedCount: 0, tracks: library.getTracks(), playlists: store.getPlaylists() };
+    }
+    const beforeIds = new Set(library.getTracks().map((t) => t.id));
+    const records = await library.importFiles(res.filePaths, { includeExisting: true });
+    const importedCount = records.filter((r) => !beforeIds.has(r.id)).length;
+    const trackIds = records.map((r) => r.id);
+    const playlist = trackIds.length > 0 ? store.addTracksToPlaylist(playlistId, trackIds) : null;
+    const allPlaylists = store.getPlaylists();
+    broadcast('yusic:event:playlistsUpdated', allPlaylists);
+    return {
+      canceled: false,
+      addedCount: trackIds.length,
+      importedCount,
+      playlist,
+      playlists: allPlaylists,
+      tracks: library.getTracks()
+    };
+  });
+
+  // Virtual In-App Folders
+  ipcMain.handle('yusic:folders:create', (_event, name) => {
+    const fld = store.createFolder(name);
+    broadcast('yusic:event:foldersUpdated', store.getFolders());
+    return fld;
+  });
+
+  ipcMain.handle('yusic:folders:rename', (_event, { id, name }) => {
+    const fld = store.renameFolder(id, name);
+    broadcast('yusic:event:foldersUpdated', store.getFolders());
+    return fld;
+  });
+
+  ipcMain.handle('yusic:folders:delete', (_event, id) => {
+    const ok = store.deleteFolder(id);
+    broadcast('yusic:event:foldersUpdated', store.getFolders());
+    return ok;
+  });
+
+  ipcMain.handle('yusic:folders:addTracks', (_event, { folderId, trackIds, moveFromFolderId = null }) => {
+    const folders = store.addTracksToFolder(folderId, trackIds, { moveFromFolderId });
+    broadcast('yusic:event:foldersUpdated', store.getFolders());
+    return folders;
+  });
+
+  ipcMain.handle('yusic:folders:removeTracks', (_event, { folderId, trackIds }) => {
+    const folders = store.removeTracksFromFolder(folderId, trackIds);
+    broadcast('yusic:event:foldersUpdated', store.getFolders());
+    return folders;
   });
 
   // Settings & Speed Overrides
@@ -577,6 +642,15 @@ async function runSmokeTest() {
         repeatBtn.click();
         const r3 = repeatBtn.dataset.repeat;
 
+        const defaultSortValue = document.getElementById('sort-select')?.value;
+        const folderControlsPresent = Boolean(
+          document.getElementById('btn-new-folder') &&
+          document.getElementById('folder-dialog') &&
+          document.getElementById('chk-select-all') &&
+          document.getElementById('btn-playlist-add-mp3') &&
+          document.getElementById('dl-speed-limit-slider')
+        );
+
         return {
           title: document.title,
           versionText: document.getElementById('app-version-label')?.textContent,
@@ -602,10 +676,16 @@ async function runSmokeTest() {
           updateVersion: updateState?.currentVersion,
           repeatCycle: [r0, r1, r2, r3],
           shufflePressed: shuffleBtn.getAttribute('aria-pressed'),
+          defaultSortValue,
+          folderControlsPresent,
           trackRowCount: document.querySelectorAll('.track-row').length
         };
       })()
     `);
+
+    if (uiCheck.defaultSortValue !== 'recent' || !uiCheck.folderControlsPresent) {
+      throw new Error(`New library/downloader controls check failed: ${JSON.stringify(uiCheck)}`);
+    }
 
     if (uiCheck.afterChange.playbackRate !== 1.5 || uiCheck.afterChange.preservesPitch !== false) {
       throw new Error(`Unexpected audio state: ${JSON.stringify(uiCheck.afterChange)}`);
@@ -629,7 +709,7 @@ async function runSmokeTest() {
       !uiCheck.lyricsViewClosed ||
       !uiCheck.spotifyFullControlsPresent
     ) {
-      throw new Error(`v1.0.4 UI check failed: ${JSON.stringify(uiCheck)}`);
+      throw new Error(`v1.0.5 UI check failed: ${JSON.stringify(uiCheck)}`);
     }
     const nextRepeat = { off: 'all', all: 'one', one: 'off' };
     const [r0, r1, r2, r3] = uiCheck.repeatCycle || [];

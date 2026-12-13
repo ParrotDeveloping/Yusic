@@ -108,7 +108,7 @@
         </div>
 
         <div class="sidebar-footer">
-          <span class="app-version-label" id="app-version-label">Yusic v1.0.4</span>
+          <span class="app-version-label" id="app-version-label">Yusic v1.0.5</span>
           <button type="button" class="btn btn-ghost btn-xs update-check-btn" id="btn-check-updates" title="GitHub üzerinden güncellemeleri kontrol et">
             <span>Güncelleme Kontrol Et</span>
             <span class="update-dot" id="update-dot" hidden aria-hidden="true"></span>
@@ -166,7 +166,9 @@
                 <path d="M8 5.5v13l11-6.5z"/>
               </svg>
             </button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-shuffle-all" title="Karışık Çal">Karışık Çal</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-shuffle-all" title="Karışık Çal (Tekrarsız Spotify Tarzı)">Karışık Çal</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-playlist-add-mp3" hidden title="Bilgisayardan seçtiğin MP3 dosyalarını doğrudan bu playliste aktar">+ MP3 Ekle</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-new-folder" title="Şarkılarını düzenlemek için uygulama içi klasör oluştur">+ Klasör Kur</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-playlist-speed" hidden>Liste Hızı</button>
             <button type="button" class="btn btn-secondary btn-sm" id="btn-playlist-edit" hidden>Düzenle</button>
           </div>
@@ -184,17 +186,46 @@
             <div class="sort-wrap" id="sort-wrap">
               <label for="sort-select" class="sr-only">Sıralama</label>
               <select id="sort-select" class="select-control">
+                <option value="recent" selected>Eklenme (Yeni)</option>
                 <option value="title">İsim (A-Z)</option>
                 <option value="artist">Sanatçı (A-Z)</option>
-                <option value="recent">Eklenme (Yeni)</option>
                 <option value="duration">Süre (Uzun)</option>
               </select>
             </div>
           </div>
         </div>
 
-        <div class="track-list-wrap" id="track-list-wrap">
+        <!-- In-App Folders Shelf for Local Music -->
+        <section class="local-folders-section" id="local-folders-section" aria-label="Uygulama içi klasörler" hidden>
+          <div class="folder-breadcrumb" id="folder-breadcrumb" hidden>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-folder-back" title="Tüm Yerel Müziklere dön (Şarkıları buraya sürükleyip klasörden çıkarabilirsin)">← Tüm Yerel Müzikler</button>
+            <span class="folder-breadcrumb-sep" aria-hidden="true">/</span>
+            <strong class="folder-breadcrumb-name" id="folder-breadcrumb-name"></strong>
+            <div class="folder-breadcrumb-actions">
+              <button type="button" class="btn btn-secondary btn-xs" id="btn-folder-rename">Yeniden Adlandır</button>
+              <button type="button" class="btn btn-danger btn-xs" id="btn-folder-delete">Klasörü Sil</button>
+            </div>
+          </div>
+          <div class="local-folders-grid" id="local-folders-grid" role="list"></div>
+        </section>
+
+        <!-- Multi-Select Bulk Action Bar -->
+        <div class="bulk-selection-bar" id="local-selection-bar" role="region" aria-label="Seçili şarkı işlemleri" hidden>
+          <strong class="selection-count-label" id="selection-count-label">0 şarkı seçildi</strong>
+          <div class="bulk-selection-actions">
+            <select id="bulk-folder-select" class="select-control select-control--sm" aria-label="Hedef klasör seç"></select>
+            <button type="button" class="btn btn-primary btn-xs" id="btn-bulk-move-folder">Klasöre Koy</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="btn-bulk-add-playlist">Playliste Ekle</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-bulk-remove-folder" hidden>Klasörden Çıkar</button>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-bulk-clear">Seçimi Temizle</button>
+          </div>
+        </div>
+
+        <div class="track-list-wrap has-selection" id="track-list-wrap">
           <div class="track-table-head" id="track-table-head">
+            <label class="track-select-wrap track-select-wrap--head" title="Tüm görünen şarkıları seç">
+              <input type="checkbox" id="chk-select-all" class="yusic-checkbox" aria-label="Tümünü seç">
+            </label>
             <span class="col-idx">#</span>
             <span class="col-title">Başlık</span>
             <span class="col-album">Albüm / Klasör</span>
@@ -461,6 +492,8 @@
 
             <div class="dl-detect-row">
               <span class="detect-pill" id="dl-detect-pill">Link yapıştırıldığında platform otomatik algılanır</span>
+              <span class="detect-pill" id="dl-speed-status-pill">Spotify → YouTube MP3 • Hız Limiti: Sınırsız</span>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-dl-open-speed-settings">İndirme Hızını Ayarla</button>
             </div>
 
             <div class="dl-options">
@@ -617,6 +650,35 @@
                 </div>
               </div>
 
+              <div class="settings-card" id="dl-speed-settings-card">
+                <div class="settings-card-head">
+                  <div>
+                    <h3>İndirme Hızı ve Performans</h3>
+                    <p>Spotify ve YouTube MP3 indirmelerinde bant genişliği sınırını ve paralel parça sayısını ayarla. (Spotify şarkıları otomatik olarak YouTube üzerinden en kaliteli MP3'e çevrilir.)</p>
+                  </div>
+                  <span class="scale-readout" id="dl-speed-limit-label">Sınırsız</span>
+                </div>
+                <label for="dl-speed-limit-slider" class="sr-only">İndirme hızı limiti (KB/s)</label>
+                <input type="range" id="dl-speed-limit-slider" class="yusic-slider" min="0" max="20480" step="256" value="0" aria-valuetext="Sınırsız">
+                <div class="scale-presets" id="dl-speed-presets">
+                  <button type="button" class="preset-chip is-selected" data-dl-kbps="0">Sınırsız</button>
+                  <button type="button" class="preset-chip" data-dl-kbps="512">512 KB/s</button>
+                  <button type="button" class="preset-chip" data-dl-kbps="1024">1 MB/s</button>
+                  <button type="button" class="preset-chip" data-dl-kbps="2048">2 MB/s</button>
+                  <button type="button" class="preset-chip" data-dl-kbps="5120">5 MB/s</button>
+                  <button type="button" class="preset-chip" data-dl-kbps="10240">10 MB/s</button>
+                </div>
+                <div class="settings-field-group">
+                  <span class="field-label">Paralel Parça İndirme</span>
+                  <div class="scale-presets" id="dl-fragments-presets">
+                    <button type="button" class="preset-chip" data-dl-fragments="1">1x</button>
+                    <button type="button" class="preset-chip" data-dl-fragments="2">2x</button>
+                    <button type="button" class="preset-chip is-selected" data-dl-fragments="4">4x</button>
+                    <button type="button" class="preset-chip" data-dl-fragments="8">8x</button>
+                  </div>
+                </div>
+              </div>
+
               <div class="settings-card">
                 <div class="settings-card-head">
                   <div>
@@ -639,7 +701,7 @@
                     <h3>Uygulama Güncelleme Durumu</h3>
                     <p id="settings-update-desc">GitHub Releases üzerinden en güncel Yusic sürümünü kontrol et.</p>
                   </div>
-                  <strong class="scale-readout" id="settings-cur-ver">v1.0.4</strong>
+                  <strong class="scale-readout" id="settings-cur-ver">v1.0.5</strong>
                 </div>
                 <div class="settings-inline-row">
                   <button type="button" class="btn btn-primary btn-sm" id="btn-settings-check-update">Güncelleme Kontrol Et</button>
@@ -913,6 +975,24 @@
     </form>
   </dialog>
 
+  <!-- Folder Create / Rename Dialog -->
+  <dialog id="folder-dialog" class="yusic-dialog" closedby="any" aria-labelledby="folder-dialog-title">
+    <form method="dialog" class="dialog-form">
+      <div class="dialog-header">
+        <h2 id="folder-dialog-title">Yeni Klasör</h2>
+        <button type="submit" value="cancel" class="icon-btn" aria-label="Kapat">×</button>
+      </div>
+      <div class="dialog-body">
+        <label for="folder-name-input" class="field-label">Klasör Adı</label>
+        <input type="text" id="folder-name-input" class="text-input" placeholder="Örn: Spor, Arabada, Favoriler" maxlength="80" autofocus required>
+      </div>
+      <div class="dialog-footer">
+        <button type="submit" value="cancel" class="btn btn-secondary" formnovalidate>Vazgeç</button>
+        <button type="submit" value="confirm" class="btn btn-primary" id="folder-dialog-submit">Oluştur</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="playlist-edit-dialog" class="yusic-dialog yusic-dialog--wide" closedby="any" aria-labelledby="pl-edit-title">
     <form method="dialog" class="dialog-form">
       <div class="dialog-header">
@@ -1110,7 +1190,7 @@
         <div class="update-version-grid">
           <div class="update-ver-box">
             <span class="field-label">Mevcut Sürüm</span>
-            <strong id="update-cur-ver">v1.0.4</strong>
+            <strong id="update-cur-ver">v1.0.5</strong>
           </div>
           <div class="update-ver-box">
             <span class="field-label">GitHub Son Sürüm</span>

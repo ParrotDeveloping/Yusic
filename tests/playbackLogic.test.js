@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clampSpeed,
+  createRemainingShuffleQueue,
   createShuffledQueue,
   getNextIndex,
   getPrevIndex,
@@ -59,4 +60,26 @@ test('resolveEffectiveSpeed follows track > playlist > global precedence', () =>
     resolveEffectiveSpeed({ trackOverride: null, playlistOverride: null, globalSettings }),
     { speed: 1.0, preservePitch: true, source: 'global' }
   );
+});
+
+test('createShuffledQueue avoidFirstId prevents immediate repeat across cycles', () => {
+  for (let k = 0; k < 15; k++) {
+    const q = createShuffledQueue(['a', 'b', 'c'], null, { avoidFirstId: 'b' });
+    assert.notEqual(q[0], 'b');
+    assert.equal(q.length, 3);
+  }
+});
+
+test('createRemainingShuffleQueue never repeats played songs until cycle completes', () => {
+  const all = ['t1', 't2', 't3', 't4', 't5'];
+  const played = new Set(['t1', 't3', 't5']);
+  const q = createRemainingShuffleQueue(all, played, 't5');
+  assert.equal(q[0], 't5');
+  assert.equal(q.length, 3);
+  assert.deepEqual(new Set(q.slice(1)), new Set(['t2', 't4']));
+
+  const exhausted = createRemainingShuffleQueue(all, new Set(all), 't2');
+  assert.equal(exhausted[0], 't2');
+  assert.equal(exhausted.length, 5);
+  assert.deepEqual(new Set(exhausted), new Set(all));
 });

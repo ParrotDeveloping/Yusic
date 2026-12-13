@@ -43,6 +43,17 @@ contextBridge.exposeInMainWorld('yusic', {
     ipcRenderer.invoke('yusic:playlists:removeTrack', { playlistId, trackId }),
   reorderPlaylist: (playlistId, orderedTrackIds) =>
     ipcRenderer.invoke('yusic:playlists:reorder', { playlistId, orderedTrackIds }),
+  pickAndAddMp3ToPlaylist: (playlistId) =>
+    ipcRenderer.invoke('yusic:playlists:pickAndAddMp3', playlistId),
+
+  // In-App Virtual Folders
+  createFolder: (name) => ipcRenderer.invoke('yusic:folders:create', name),
+  renameFolder: (id, name) => ipcRenderer.invoke('yusic:folders:rename', { id, name }),
+  deleteFolder: (id) => ipcRenderer.invoke('yusic:folders:delete', id),
+  addTracksToFolder: (folderId, trackIds, moveFromFolderId = null) =>
+    ipcRenderer.invoke('yusic:folders:addTracks', { folderId, trackIds, moveFromFolderId }),
+  removeTracksFromFolder: (folderId, trackIds) =>
+    ipcRenderer.invoke('yusic:folders:removeTracks', { folderId, trackIds }),
 
   // Settings & Speed Overrides
   updateSettings: (patch) => ipcRenderer.invoke('yusic:settings:update', patch),
@@ -119,6 +130,7 @@ contextBridge.exposeInMainWorld('yusic', {
   // Events
   onLibraryUpdated: (cb) => subscribe('yusic:event:libraryUpdated', cb),
   onPlaylistsUpdated: (cb) => subscribe('yusic:event:playlistsUpdated', cb),
+  onFoldersUpdated: (cb) => subscribe('yusic:event:foldersUpdated', cb),
   onDownloadJobUpdated: (cb) => subscribe('yusic:event:downloadJobUpdated', cb),
   onSpotifyAuthChanged: (cb) => subscribe('yusic:event:spotifyAuthChanged', cb),
   onUpdateStateChanged: (cb) => subscribe('yusic:event:updateState', cb)

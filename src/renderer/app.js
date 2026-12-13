@@ -1,5 +1,6 @@
 import {
   clampSpeed,
+  createRemainingShuffleQueue,
   createShuffledQueue,
   getNextIndex,
   getPrevIndex,
@@ -108,14 +109,32 @@ const els = {
   playlistSpeedPill: document.getElementById('playlist-speed-pill'),
   btnPlayAll: document.getElementById('btn-play-all'),
   btnShuffleAll: document.getElementById('btn-shuffle-all'),
+  btnPlaylistAddMp3: document.getElementById('btn-playlist-add-mp3'),
+  btnNewFolder: document.getElementById('btn-new-folder'),
   btnPlaylistSpeed: document.getElementById('btn-playlist-speed'),
   btnPlaylistEdit: document.getElementById('btn-playlist-edit'),
+  localFoldersSection: document.getElementById('local-folders-section'),
+  folderBreadcrumb: document.getElementById('folder-breadcrumb'),
+  btnFolderBack: document.getElementById('btn-folder-back'),
+  folderBreadcrumbName: document.getElementById('folder-breadcrumb-name'),
+  btnFolderRename: document.getElementById('btn-folder-rename'),
+  btnFolderDelete: document.getElementById('btn-folder-delete'),
+  localFoldersGrid: document.getElementById('local-folders-grid'),
+  localSelectionBar: document.getElementById('local-selection-bar'),
+  selectionCountLabel: document.getElementById('selection-count-label'),
+  bulkFolderSelect: document.getElementById('bulk-folder-select'),
+  btnBulkMoveFolder: document.getElementById('btn-bulk-move-folder'),
+  btnBulkAddPlaylist: document.getElementById('btn-bulk-add-playlist'),
+  btnBulkRemoveFolder: document.getElementById('btn-bulk-remove-folder'),
+  btnBulkClear: document.getElementById('btn-bulk-clear'),
   searchInput: document.getElementById('search-input'),
   btnViewList: document.getElementById('btn-view-list'),
   btnViewCompact: document.getElementById('btn-view-compact'),
   btnViewGrid: document.getElementById('btn-view-grid'),
   sortWrap: document.getElementById('sort-wrap'),
   sortSelect: document.getElementById('sort-select'),
+  trackListWrap: document.getElementById('track-list-wrap'),
+  chkSelectAll: document.getElementById('chk-select-all'),
   trackTableHead: document.getElementById('track-table-head'),
   trackList: document.getElementById('track-list'),
   libraryEmpty: document.getElementById('library-empty'),
@@ -200,6 +219,8 @@ const els = {
   dlUrlInput: document.getElementById('dl-url-input'),
   btnDlStart: document.getElementById('btn-dl-start'),
   dlDetectPill: document.getElementById('dl-detect-pill'),
+  dlSpeedStatusPill: document.getElementById('dl-speed-status-pill'),
+  btnDlOpenSpeedSettings: document.getElementById('btn-dl-open-speed-settings'),
   chkAutoPlaylist: document.getElementById('chk-auto-playlist'),
   chkYtList: document.getElementById('chk-yt-list'),
   dlToolsWarning: document.getElementById('dl-tools-warning'),
@@ -236,6 +257,10 @@ const els = {
   btnSettingsSpDashboard: document.getElementById('btn-settings-sp-dashboard'),
   settingsMuzikPath: document.getElementById('settings-muzik-path'),
   btnSettingsOpenFolder: document.getElementById('btn-settings-open-folder'),
+  dlSpeedLimitLabel: document.getElementById('dl-speed-limit-label'),
+  dlSpeedLimitSlider: document.getElementById('dl-speed-limit-slider'),
+  dlSpeedPresets: document.getElementById('dl-speed-presets'),
+  dlFragmentsPresets: document.getElementById('dl-fragments-presets'),
   settingsUpdateDesc: document.getElementById('settings-update-desc'),
   settingsCurVer: document.getElementById('settings-cur-ver'),
   btnSettingsCheckUpdate: document.getElementById('btn-settings-check-update'),
@@ -292,6 +317,11 @@ const els = {
   playlistDialogTitle: document.getElementById('playlist-dialog-title'),
   playlistNameInput: document.getElementById('playlist-name-input'),
   playlistDialogSubmit: document.getElementById('playlist-dialog-submit'),
+
+  folderDialog: document.getElementById('folder-dialog'),
+  folderDialogTitle: document.getElementById('folder-dialog-title'),
+  folderNameInput: document.getElementById('folder-name-input'),
+  folderDialogSubmit: document.getElementById('folder-dialog-submit'),
 
   playlistEditDialog: document.getElementById('playlist-edit-dialog'),
   plEditCoverPreview: document.getElementById('pl-edit-cover-preview'),
@@ -358,7 +388,7 @@ const els = {
 
 const state = {
   muzikDir: '',
-  appVersion: '1.0.4',
+  appVersion: '1.0.5',
   isPackaged: false,
   serverUrl: '',
   serverToken: '',
@@ -366,6 +396,15 @@ const state = {
   trackMap: new Map(),
   spotifyTracksCache: new Map(),
   playlists: [],
+  folders: [],
+  activeFolderId: null,
+  selectedTrackIds: new Set(),
+  lastCheckedTrackId: null,
+  shufflePlayedIds: new Set(),
+  shuffleCycleKey: '',
+  pendingFolderMode: 'create',
+  pendingRenameFolderId: null,
+  pendingBulkPlaylistTrackIds: null,
   trackSpeedOverrides: {},
   externalListPrefs: {},
   downloads: [],
@@ -384,6 +423,9 @@ const state = {
     autoCreatePlaylistOnDownload: true,
     downloadYoutubePlaylistOnWatch: true,
     libraryViewMode: 'list',
+    librarySortBy: 'recent',
+    downloadSpeedLimitKbps: 0,
+    downloadConcurrentFragments: 4,
     uiScale: 1.0,
     eq: {
       enabled: false,
@@ -408,7 +450,7 @@ const state = {
   },
   activePlaylistId: null,
   searchQuery: '',
-  sortBy: 'title',
+  sortBy: 'recent',
 
   // Full Spotify Workspace State
   spotifyAuth: { connected: false, clientId: '', user: null, scopes: [], hasWriteScopes: true, redirectUri: '' },
@@ -1171,6 +1213,24 @@ function setupDialogEnhancements() {
   els.addPlDialog.addEventListener('close', () => {
     els.addPlDialog.returnValue = '';
     state.pendingTrackForPlaylist = null;
+    state.pendingBulkPlaylistTrackIds = null;
+  });
+
+  els.folderDialog?.addEventListener('close', async () => {
+    const action = els.folderDialog.returnValue;
+    els.folderDialog.returnValue = '';
+    if (action !== 'confirm') return;
+    const name = els.folderNameInput.value.trim();
+    if (!name) return;
+
+    if (state.pendingFolderMode === 'rename' && state.pendingRenameFolderId) {
+      await window.yusic.renameFolder(state.pendingRenameFolderId, name);
+      showToast('Klasör adı güncellendi.', 'success');
+    } else {
+      const created = await window.yusic.createFolder(name);
+      showToast(`"${created.name}" klasörü kuruldu.`, 'success');
+    }
+    state.pendingRenameFolderId = null;
   });
 
   els.updateDialog.addEventListener('close', () => {
@@ -1376,7 +1436,19 @@ function openConfirmDialog({ title, message, okLabel = 'Sil', onConfirm }) {
   els.confirmDialog.showModal();
 }
 
+function openBulkAddToPlaylistDialog(trackIds = []) {
+  const clean = [...new Set((trackIds || []).map(String).filter(Boolean))];
+  if (clean.length === 0) return;
+  state.pendingTrackForPlaylist = null;
+  state.pendingBulkPlaylistTrackIds = clean;
+  els.addPlTrackName.textContent = `${clean.length} seçili şarkı`;
+  els.addPlNewName.value = '';
+  renderAddToPlaylistModalList();
+  els.addPlDialog.showModal();
+}
+
 function openAddToPlaylistDialog(track) {
+  state.pendingBulkPlaylistTrackIds = null;
   state.pendingTrackForPlaylist = track;
   els.addPlTrackName.textContent = `${track.artist} — ${track.title}`;
   els.addPlNewName.value = '';
@@ -1385,8 +1457,9 @@ function openAddToPlaylistDialog(track) {
 }
 
 function renderAddToPlaylistModalList() {
+  const bulkIds = state.pendingBulkPlaylistTrackIds;
   const track = state.pendingTrackForPlaylist;
-  if (!track) return;
+  if (!track && (!bulkIds || bulkIds.length === 0)) return;
   els.addPlList.innerHTML = '';
 
   if (state.playlists.length === 0) {
@@ -1396,15 +1469,22 @@ function renderAddToPlaylistModalList() {
     els.addPlList.appendChild(p);
   } else {
     for (const pl of state.playlists) {
-      const already = pl.trackIds.includes(track.id);
+      const targetIds = bulkIds || [track.id];
+      const alreadyAll = targetIds.every((id) => pl.trackIds.includes(id));
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'add-pl-item';
       btn.innerHTML = `<span></span><span class="playlist-sub"></span>`;
       btn.firstElementChild.textContent = pl.name;
-      btn.lastElementChild.textContent = already ? '✓ Listede' : '+ Ekle';
+      btn.lastElementChild.textContent = alreadyAll ? '✓ Listede' : '+ Ekle';
       btn.addEventListener('click', async () => {
-        if (already) {
+        if (bulkIds) {
+          await window.yusic.addTracksToPlaylist(pl.id, targetIds);
+          showToast(`${targetIds.length} şarkı "${pl.name}" listesine eklendi.`, 'success');
+          els.addPlDialog.close('confirm');
+          return;
+        }
+        if (alreadyAll) {
           await window.yusic.removeTrackFromPlaylist(pl.id, track.id);
           showToast(`"${track.title}" listeden çıkarıldı.`, 'info');
         } else {
@@ -1425,15 +1505,23 @@ function renderAddToPlaylistModalList() {
     els.addPlList.appendChild(spHeading);
 
     for (const spl of state.spotifyPlaylists) {
-      const attached = (state.externalListPrefs[spl.id]?.localTrackIds || []).includes(track.id);
+      const targetIds = bulkIds || [track.id];
+      const attachedIds = state.externalListPrefs[spl.id]?.localTrackIds || [];
+      const attachedAll = targetIds.every((id) => attachedIds.includes(id));
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'add-pl-item';
       btn.innerHTML = `<span></span><span class="playlist-sub"></span>`;
       btn.firstElementChild.textContent = `${spl.name} (Spotify)`;
-      btn.lastElementChild.textContent = attached ? '✓ Listede' : '+ Yerel Ekle';
+      btn.lastElementChild.textContent = attachedAll ? '✓ Listede' : '+ Yerel Ekle';
       btn.addEventListener('click', async () => {
-        if (attached) {
+        if (bulkIds) {
+          state.externalListPrefs = await window.yusic.addLocalTracksToSpotifyList(spl.id, targetIds);
+          showToast(`${targetIds.length} şarkı "${spl.name}" Spotify listesine eklendi.`, 'success');
+          els.addPlDialog.close('confirm');
+          return;
+        }
+        if (attachedAll) {
           state.externalListPrefs = await window.yusic.removeLocalTrackFromSpotifyList(spl.id, track.id);
           showToast(`"${track.title}" "${spl.name}" listesinden çıkarıldı.`, 'info');
         } else {
@@ -1556,12 +1644,20 @@ function setQueueAndPlay(orderedIds, startTrackId = null, queuePlaylistId = null
     return;
   }
 
+  const cycleKey = `${queuePlaylistId || 'root'}:${validIds.length}`;
+  if (state.shuffleCycleKey !== cycleKey || !state.shufflePlayedIds) {
+    state.shuffleCycleKey = cycleKey;
+    state.shufflePlayedIds = new Set();
+  }
+
   state.baseQueueIds = validIds;
   state.activeQueuePlaylistId = queuePlaylistId || null;
   const chosenId = startTrackId && validIds.includes(startTrackId) ? startTrackId : validIds[0];
 
   if (state.settings.shuffle) {
+    state.shufflePlayedIds.clear();
     state.queueIds = createShuffledQueue(validIds, startTrackId ? chosenId : null);
+    state.shufflePlayedIds.add(state.queueIds[0]);
   } else {
     state.queueIds = validIds.slice();
   }
@@ -1584,6 +1680,7 @@ async function playAtQueueIndex(index) {
 
   state.queueIndex = index;
   state.currentTrackId = trackId;
+  state.shufflePlayedIds.add(trackId);
   updateNowPlayingUI(track, track.source === 'spotify');
   highlightPlayingRows();
   loadLyricsForTrack(track);
@@ -1702,6 +1799,12 @@ function highlightPlayingRows() {
 
 function handleNext(isManual = true) {
   if (state.queueIds.length === 0) return;
+  const isAtEndOfShuffleBag =
+    state.settings.shuffle &&
+    state.queueIds.length > 1 &&
+    state.queueIndex >= state.queueIds.length - 1 &&
+    (isManual || state.settings.repeatMode !== 'one');
+
   const nextIdx = getNextIndex(
     state.queueIds.length,
     state.queueIndex,
@@ -1718,6 +1821,13 @@ function handleNext(isManual = true) {
     audio.currentTime = 0;
     audio.play().catch(() => {});
     applySpeedAndPitch();
+    return;
+  }
+  if (isAtEndOfShuffleBag && nextIdx === 0 && state.settings.repeatMode === 'all') {
+    const finishedTrackId = state.currentTrackId;
+    state.shufflePlayedIds.clear();
+    state.queueIds = createShuffledQueue(state.baseQueueIds, null, { avoidFirstId: finishedTrackId });
+    playAtQueueIndex(0);
     return;
   }
   playAtQueueIndex(nextIdx);
@@ -1774,7 +1884,11 @@ function toggleShuffle() {
 
   if (state.baseQueueIds.length > 0) {
     if (nextShuffle) {
-      state.queueIds = createShuffledQueue(state.baseQueueIds, state.currentTrackId);
+      state.queueIds = createRemainingShuffleQueue(
+        state.baseQueueIds,
+        state.shufflePlayedIds,
+        state.currentTrackId
+      );
       state.queueIndex = state.currentTrackId ? state.queueIds.indexOf(state.currentTrackId) : 0;
     } else {
       state.queueIds = state.baseQueueIds.slice();
@@ -1957,6 +2071,39 @@ function renderMediaCardsGrid(containerEl, items, { isArtist = false, onOpen }) 
 }
 
 /* ---------------- Track Collection Renderer ---------------- */
+function syncSelectAllCheckbox(visibleTracks = []) {
+  if (!els.chkSelectAll) return;
+  if (visibleTracks.length === 0) {
+    els.chkSelectAll.checked = false;
+    els.chkSelectAll.indeterminate = false;
+    els.chkSelectAll.disabled = true;
+    return;
+  }
+  els.chkSelectAll.disabled = false;
+  const selectedInView = visibleTracks.filter((t) => state.selectedTrackIds.has(t.id)).length;
+  els.chkSelectAll.checked = selectedInView === visibleTracks.length;
+  els.chkSelectAll.indeterminate = selectedInView > 0 && selectedInView < visibleTracks.length;
+}
+
+function toggleTrackSelection(trackId, isChecked, shiftKey = false, orderedVisibleIds = []) {
+  if (shiftKey && state.lastCheckedTrackId && orderedVisibleIds.includes(state.lastCheckedTrackId)) {
+    const a = orderedVisibleIds.indexOf(state.lastCheckedTrackId);
+    const b = orderedVisibleIds.indexOf(trackId);
+    if (a >= 0 && b >= 0) {
+      const [start, end] = a < b ? [a, b] : [b, a];
+      for (let i = start; i <= end; i++) {
+        if (isChecked) state.selectedTrackIds.add(orderedVisibleIds[i]);
+        else state.selectedTrackIds.delete(orderedVisibleIds[i]);
+      }
+    }
+  } else {
+    if (isChecked) state.selectedTrackIds.add(trackId);
+    else state.selectedTrackIds.delete(trackId);
+  }
+  state.lastCheckedTrackId = trackId;
+  renderMainView();
+}
+
 function renderTrackCollection({
   containerEl,
   tableHeadEl,
@@ -1966,31 +2113,72 @@ function renderTrackCollection({
   queueListId = null,
   allowReorder = false,
   allowSpotifyEdit = false,
+  allowSelection = false,
   spotifyPlaylistId = null,
   isExternal = false
 }) {
+  if (tableHeadEl?.parentElement) {
+    tableHeadEl.parentElement.classList.toggle('has-selection', Boolean(allowSelection));
+  }
   containerEl.innerHTML = '';
   containerEl.classList.remove('is-compact', 'is-grid');
   if (viewMode === 'compact') containerEl.classList.add('is-compact');
   if (viewMode === 'grid') containerEl.classList.add('is-grid');
 
   tableHeadEl.hidden = tracks.length === 0 || viewMode === 'grid';
+  if (allowSelection) syncSelectAllCheckbox(tracks);
 
   const orderedIds = tracks.map((t) => t.id);
 
   tracks.forEach((track, idx) => {
     const trackOverride = state.trackSpeedOverrides[track.id] || null;
     const isPlaying = track.id === state.currentTrackId;
+    const isSelected = Boolean(allowSelection && state.selectedTrackIds.has(track.id));
     const isHybridLocal = Boolean(track.isHybridLocal || (isExternal && track.source !== 'spotify'));
     const isSpotifyTrack = track.source === 'spotify';
     const isLiked = Boolean(isSpotifyTrack && track.spotifyId && state.spotifyLikedIds.has(track.spotifyId));
     const cover = coverUrlForTrack(track);
+
+    const attachLocalDrag = (el) => {
+      if (!allowSelection || allowReorder) return;
+      el.draggable = true;
+      el.addEventListener('dragstart', (e) => {
+        const dragIds =
+          state.selectedTrackIds.has(track.id) && state.selectedTrackIds.size > 0
+            ? [...state.selectedTrackIds]
+            : [track.id];
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('application/x-yusic-local-track-ids', JSON.stringify(dragIds));
+        e.dataTransfer.setData('text/plain', `${dragIds.length} şarkı`);
+      });
+    };
+
+    const createSelectLabel = (extraClass = '') => {
+      const wrap = document.createElement('label');
+      wrap.className = `track-select-wrap ${extraClass}`.trim();
+      wrap.title = 'Şarkıyı seç';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'yusic-checkbox';
+      cb.checked = isSelected;
+      cb.setAttribute('aria-label', `${track.title} seç`);
+      wrap.addEventListener('click', (e) => e.stopPropagation());
+      cb.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleTrackSelection(track.id, cb.checked, e.shiftKey, orderedIds);
+      });
+      wrap.appendChild(cb);
+      return wrap;
+    };
 
     if (viewMode === 'grid') {
       const card = document.createElement('article');
       card.className = 'track-card';
       card.dataset.trackId = track.id;
       if (isPlaying) card.classList.add('is-playing');
+      if (isSelected) card.classList.add('is-selected');
+      if (allowSelection) card.appendChild(createSelectLabel('track-card-check-wrap'));
+      attachLocalDrag(card);
 
       if (cover) {
         const img = document.createElement('img');
@@ -2116,6 +2304,8 @@ function renderTrackCollection({
     row.setAttribute('role', 'listitem');
     row.dataset.trackId = track.id;
     if (isPlaying) row.classList.add('is-playing');
+    if (isSelected) row.classList.add('is-selected');
+    attachLocalDrag(row);
 
     if (allowReorder && localPlaylist && !isHybridLocal) {
       row.draggable = true;
@@ -2398,7 +2588,11 @@ function renderTrackCollection({
       actionsEl.append(addBtn, delBtn);
     }
 
-    row.append(idxBtn, mainCell, albumEl, durEl, actionsEl);
+    if (allowSelection) {
+      row.append(createSelectLabel(), idxBtn, mainCell, albumEl, durEl, actionsEl);
+    } else {
+      row.append(idxBtn, mainCell, albumEl, durEl, actionsEl);
+    }
     containerEl.appendChild(row);
   });
 }
@@ -2459,17 +2653,157 @@ function getActivePlaylist() {
   return state.playlists.find((p) => p.id === state.activePlaylistId) || null;
 }
 
+function getActiveFolder() {
+  if (!state.activeFolderId) return null;
+  return (state.folders || []).find((f) => f.id === state.activeFolderId) || null;
+}
+
+function openFolderDialog(mode = 'create', folder = null) {
+  state.pendingFolderMode = mode;
+  state.pendingRenameFolderId = folder?.id || null;
+  els.folderDialogTitle.textContent = mode === 'rename' ? 'Klasörü Yeniden Adlandır' : 'Yeni Klasör Kur';
+  els.folderDialogSubmit.textContent = mode === 'rename' ? 'Kaydet' : 'Oluştur';
+  els.folderNameInput.value = folder?.name || '';
+  els.folderDialog.showModal();
+  els.folderNameInput.focus();
+  els.folderNameInput.select();
+}
+
+function parseDraggedLocalTrackIds(dataTransfer) {
+  try {
+    const raw = dataTransfer?.getData('application/x-yusic-local-track-ids');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function renderLocalFoldersSection(activePl) {
+  if (!els.localFoldersSection) return;
+  if (activePl) {
+    els.localFoldersSection.hidden = true;
+    return;
+  }
+
+  const folders = state.folders || [];
+  const activeFolder = getActiveFolder();
+  if (state.activeFolderId && !activeFolder) {
+    state.activeFolderId = null;
+  }
+
+  els.localFoldersSection.hidden = folders.length === 0 && !activeFolder;
+  els.folderBreadcrumb.hidden = !activeFolder;
+  if (activeFolder) {
+    els.folderBreadcrumbName.textContent = activeFolder.name;
+  }
+
+  els.localFoldersGrid.innerHTML = '';
+  for (const fld of folders) {
+    const count = fld.trackIds.filter((id) => state.trackMap.has(id)).length;
+    const card = document.createElement('div');
+    card.className = 'folder-card';
+    card.setAttribute('role', 'listitem');
+    card.dataset.folderId = fld.id;
+    if (fld.id === state.activeFolderId) card.classList.add('is-active');
+
+    card.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types?.includes('application/x-yusic-local-track-ids')) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        card.classList.add('is-drag-over');
+      }
+    });
+    card.addEventListener('dragleave', () => card.classList.remove('is-drag-over'));
+    card.addEventListener('drop', async (e) => {
+      card.classList.remove('is-drag-over');
+      const ids = parseDraggedLocalTrackIds(e.dataTransfer);
+      if (ids.length === 0) return;
+      e.preventDefault();
+      state.folders = await window.yusic.addTracksToFolder(fld.id, ids, state.activeFolderId);
+      state.selectedTrackIds.clear();
+      showToast(`${ids.length} şarkı "${fld.name}" klasörüne taşındı.`, 'success');
+      renderMainView();
+    });
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'folder-card-open';
+    openBtn.addEventListener('click', () => {
+      state.activeFolderId = state.activeFolderId === fld.id ? null : fld.id;
+      state.selectedTrackIds.clear();
+      renderMainView();
+    });
+
+    const iconDiv = document.createElement('div');
+    iconDiv.className = 'folder-card-icon';
+    iconDiv.setAttribute('aria-hidden', 'true');
+    iconDiv.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`;
+
+    const metaDiv = document.createElement('div');
+    metaDiv.className = 'folder-card-meta';
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'folder-card-name';
+    nameSpan.textContent = fld.name;
+    const countSpan = document.createElement('span');
+    countSpan.className = 'folder-card-count';
+    countSpan.textContent = `${count} şarkı • Sürükleyip bırak`;
+    metaDiv.append(nameSpan, countSpan);
+
+    openBtn.append(iconDiv, metaDiv);
+    card.appendChild(openBtn);
+    els.localFoldersGrid.appendChild(card);
+  }
+}
+
+function renderBulkSelectionBar(activePl) {
+  if (!els.localSelectionBar) return;
+  const count = state.selectedTrackIds.size;
+  if (count === 0) {
+    els.localSelectionBar.hidden = true;
+    return;
+  }
+  els.localSelectionBar.hidden = false;
+  els.selectionCountLabel.textContent = `${count} şarkı seçildi`;
+
+  const folders = state.folders || [];
+  els.bulkFolderSelect.innerHTML = '';
+  if (folders.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = 'Önce klasör kur...';
+    els.bulkFolderSelect.appendChild(opt);
+    els.bulkFolderSelect.disabled = true;
+    els.btnBulkMoveFolder.disabled = true;
+  } else {
+    els.bulkFolderSelect.disabled = false;
+    els.btnBulkMoveFolder.disabled = false;
+    for (const fld of folders) {
+      const opt = document.createElement('option');
+      opt.value = fld.id;
+      opt.textContent = fld.name;
+      els.bulkFolderSelect.appendChild(opt);
+    }
+  }
+
+  els.btnBulkRemoveFolder.hidden = !(state.activeFolderId && !activePl);
+}
+
 function getVisibleTracks() {
   const pl = getActivePlaylist();
+  const fld = !pl ? getActiveFolder() : null;
   let base;
   if (pl) {
     base = pl.trackIds.map((id) => state.trackMap.get(id)).filter(Boolean);
   } else {
-    base = state.tracks.slice();
-    const by = state.sortBy;
+    base = fld
+      ? fld.trackIds.map((id) => state.trackMap.get(id)).filter(Boolean)
+      : state.tracks.slice();
+    const by = state.sortBy || 'recent';
     if (by === 'title') base.sort((a, b) => a.title.localeCompare(b.title, 'tr'));
     else if (by === 'artist') base.sort((a, b) => a.artist.localeCompare(b.artist, 'tr'));
-    else if (by === 'recent') base.sort((a, b) => b.addedAt - a.addedAt);
+    else if (by === 'recent') base.sort((a, b) => (b.addedAt || b.mtimeMs || 0) - (a.addedAt || a.mtimeMs || 0));
     else if (by === 'duration') base.sort((a, b) => (b.duration || 0) - (a.duration || 0));
   }
 
@@ -3050,14 +3384,15 @@ function renderMainView() {
   if (state.activePlaylistId && !activePl) {
     state.activePlaylistId = null;
   }
+  const activeFolder = !activePl ? getActiveFolder() : null;
 
   const visibleTracks = getVisibleTracks();
   const totalSec = visibleTracks.reduce((acc, t) => acc + (t.duration || 0), 0);
   const viewMode = activePl ? activePl.viewMode || 'list' : state.settings.libraryViewMode || 'list';
 
-  els.libHero.classList.toggle('is-playlist-hero', Boolean(activePl));
-  els.viewEyebrow.textContent = activePl ? 'YEREL PLAYLİST' : 'YEREL KÜTÜPHANE';
-  els.viewTitle.textContent = activePl ? activePl.name : 'Tüm Yerel Müzikler';
+  els.libHero.classList.toggle('is-playlist-hero', Boolean(activePl || activeFolder));
+  els.viewEyebrow.textContent = activePl ? 'YEREL PLAYLİST' : activeFolder ? 'YEREL KLASÖR' : 'YEREL KÜTÜPHANE';
+  els.viewTitle.textContent = activePl ? activePl.name : activeFolder ? activeFolder.name : 'Tüm Yerel Müzikler';
 
   if (activePl && activePl.description) {
     els.viewDesc.hidden = false;
@@ -3070,8 +3405,14 @@ function renderMainView() {
   els.viewMeta.textContent = `${visibleTracks.length} şarkı • ${formatTotalDuration(totalSec)}`;
   els.sortWrap.hidden = Boolean(activePl);
   els.btnHeroPickCover.hidden = !activePl;
+  els.btnPlaylistAddMp3.hidden = !activePl;
+  els.btnNewFolder.hidden = Boolean(activePl);
   els.btnPlaylistSpeed.hidden = !activePl;
   els.btnPlaylistEdit.hidden = !activePl;
+
+  renderLocalFoldersSection(activePl);
+  renderBulkSelectionBar(activePl);
+  syncSelectAllCheckbox(visibleTracks);
 
   if (activePl?.speedOverride) {
     els.playlistSpeedPill.hidden = false;
@@ -3121,8 +3462,46 @@ function renderMainView() {
     localPlaylist: activePl,
     queueListId: activePl?.id || null,
     allowReorder: canReorder,
+    allowSelection: true,
     isExternal: false
   });
+}
+
+function formatDownloadRateLabel(kbps) {
+  const k = Math.max(0, Math.round(Number(kbps) || 0));
+  if (k <= 0) return 'Sınırsız';
+  if (k >= 1024) {
+    const mb = k / 1024;
+    return Number.isInteger(mb) ? `${mb} MB/s` : `${mb.toFixed(1)} MB/s`;
+  }
+  return `${k} KB/s`;
+}
+
+function renderDownloadSpeedUI() {
+  const kbps = Math.max(0, Math.round(Number(state.settings.downloadSpeedLimitKbps) || 0));
+  const frags = Math.min(8, Math.max(1, Math.round(Number(state.settings.downloadConcurrentFragments) || 4)));
+  const label = formatDownloadRateLabel(kbps);
+
+  if (els.dlSpeedStatusPill) {
+    els.dlSpeedStatusPill.textContent = `Spotify → YouTube MP3 • Hız Limiti: ${label} (${frags}x)`;
+  }
+  if (els.dlSpeedLimitLabel) {
+    els.dlSpeedLimitLabel.textContent = label;
+  }
+  if (els.dlSpeedLimitSlider) {
+    els.dlSpeedLimitSlider.value = String(kbps);
+    syncSliderVisual(els.dlSpeedLimitSlider, label);
+  }
+  if (els.dlSpeedPresets) {
+    for (const chip of els.dlSpeedPresets.querySelectorAll('.preset-chip')) {
+      chip.classList.toggle('is-selected', Number(chip.dataset.dlKbps) === kbps);
+    }
+  }
+  if (els.dlFragmentsPresets) {
+    for (const chip of els.dlFragmentsPresets.querySelectorAll('.preset-chip')) {
+      chip.classList.toggle('is-selected', Number(chip.dataset.dlFragments) === frags);
+    }
+  }
 }
 
 /* ---------------- Settings View Rendering ---------------- */
@@ -3140,6 +3519,7 @@ function renderSettingsView() {
 
   applyLayout(state.settings.layout);
   renderEqUI();
+  renderDownloadSpeedUI();
 
   const auth = state.spotifyAuth || {};
   const connected = Boolean(auth.connected);
@@ -3937,7 +4317,7 @@ function renderDownloaderJobs() {
 /* ---------------- Auto-Updater Banner & Modal ---------------- */
 function renderUpdateState() {
   const u = state.updateState;
-  const verStr = u?.currentVersion || state.appVersion || '1.0.4';
+  const verStr = u?.currentVersion || state.appVersion || '1.0.5';
   els.appVersionLabel.textContent = `Yusic v${verStr}`;
   els.updateCurVer.textContent = `v${verStr}`;
   els.settingsCurVer.textContent = `v${verStr}`;
@@ -4035,7 +4415,7 @@ function renderUpdateState() {
 
 async function triggerUpdateAction() {
   const u = state.updateState;
-  const curVer = u?.currentVersion || state.appVersion || '1.0.4';
+  const curVer = u?.currentVersion || state.appVersion || '1.0.5';
   if (!u || !u.latestVersion || compareSemver(u.latestVersion, curVer) <= 0) {
     return;
   }
@@ -4202,14 +4582,129 @@ function bindEvents() {
     });
   }
 
+  els.btnPlaylistAddMp3?.addEventListener('click', async () => {
+    const pl = getActivePlaylist();
+    if (!pl || !window.yusic?.pickAndAddMp3ToPlaylist) return;
+    const res = await window.yusic.pickAndAddMp3ToPlaylist(pl.id);
+    if (!res || res.canceled) return;
+    if (Array.isArray(res.tracks)) rebuildTrackMap(res.tracks);
+    if (Array.isArray(res.playlists)) state.playlists = res.playlists;
+    renderAll();
+    if (res.addedCount > 0) {
+      showToast(`${res.addedCount} MP3 "${pl.name}" listesine aktarıldı.`, 'success');
+    } else {
+      showToast('Eklenebilecek ses dosyası bulunamadı.', 'info');
+    }
+  });
+
+  els.btnNewFolder?.addEventListener('click', () => openFolderDialog('create'));
+  els.btnFolderBack?.addEventListener('click', () => {
+    state.activeFolderId = null;
+    state.selectedTrackIds.clear();
+    renderMainView();
+  });
+
+  // Allow dragging tracks onto breadcrumb to remove them from the current folder
+  els.folderBreadcrumb?.addEventListener('dragover', (e) => {
+    if (state.activeFolderId && e.dataTransfer?.types?.includes('application/x-yusic-local-track-ids')) {
+      e.preventDefault();
+      els.folderBreadcrumb.classList.add('is-drag-over');
+    }
+  });
+  els.folderBreadcrumb?.addEventListener('dragleave', () => {
+    els.folderBreadcrumb.classList.remove('is-drag-over');
+  });
+  els.folderBreadcrumb?.addEventListener('drop', async (e) => {
+    els.folderBreadcrumb.classList.remove('is-drag-over');
+    if (!state.activeFolderId) return;
+    const ids = parseDraggedLocalTrackIds(e.dataTransfer);
+    if (ids.length === 0) return;
+    e.preventDefault();
+    state.folders = await window.yusic.removeTracksFromFolder(state.activeFolderId, ids);
+    state.selectedTrackIds.clear();
+    showToast(`${ids.length} şarkı klasörden çıkarıldı.`, 'info');
+    renderMainView();
+  });
+
+  els.btnFolderRename?.addEventListener('click', () => {
+    const fld = getActiveFolder();
+    if (fld) openFolderDialog('rename', fld);
+  });
+
+  els.btnFolderDelete?.addEventListener('click', () => {
+    const fld = getActiveFolder();
+    if (!fld) return;
+    openConfirmDialog({
+      title: 'Klasörü Sil',
+      message: `"${fld.name}" klasörünü silmek istediğine emin misin? (Şarkı dosyaların silinmez, Tüm Yerel Müzikler içinde kalır.)`,
+      okLabel: 'Klasörü Sil',
+      onConfirm: async () => {
+        await window.yusic.deleteFolder(fld.id);
+        state.activeFolderId = null;
+        state.selectedTrackIds.clear();
+        showToast(`"${fld.name}" klasörü kaldırıldı.`, 'info');
+      }
+    });
+  });
+
+  els.chkSelectAll?.addEventListener('change', () => {
+    const visible = getVisibleTracks();
+    if (els.chkSelectAll.checked) {
+      for (const t of visible) state.selectedTrackIds.add(t.id);
+    } else {
+      for (const t of visible) state.selectedTrackIds.delete(t.id);
+    }
+    renderMainView();
+  });
+
+  els.btnBulkMoveFolder?.addEventListener('click', async () => {
+    const folderId = els.bulkFolderSelect.value;
+    const ids = [...state.selectedTrackIds];
+    if (!folderId || ids.length === 0) return;
+    state.folders = await window.yusic.addTracksToFolder(folderId, ids, state.activeFolderId);
+    const fldName = (state.folders.find((f) => f.id === folderId) || {}).name || 'Klasör';
+    state.selectedTrackIds.clear();
+    showToast(`${ids.length} şarkı "${fldName}" klasörüne konuldu.`, 'success');
+    renderMainView();
+  });
+
+  els.btnBulkAddPlaylist?.addEventListener('click', () => {
+    const ids = [...state.selectedTrackIds];
+    if (ids.length > 0) openBulkAddToPlaylistDialog(ids);
+  });
+
+  els.btnBulkRemoveFolder?.addEventListener('click', async () => {
+    if (!state.activeFolderId) return;
+    const ids = [...state.selectedTrackIds];
+    if (ids.length === 0) return;
+    state.folders = await window.yusic.removeTracksFromFolder(state.activeFolderId, ids);
+    state.selectedTrackIds.clear();
+    showToast(`${ids.length} şarkı klasörden çıkarıldı.`, 'info');
+    renderMainView();
+  });
+
+  els.btnBulkClear?.addEventListener('click', () => {
+    state.selectedTrackIds.clear();
+    renderMainView();
+  });
+
   els.btnAddPlQuick.addEventListener('click', async () => {
     const name = els.addPlNewName.value.trim();
-    if (!name || !state.pendingTrackForPlaylist) return;
+    const targetIds = state.pendingBulkPlaylistTrackIds?.length
+      ? state.pendingBulkPlaylistTrackIds
+      : state.pendingTrackForPlaylist
+        ? [state.pendingTrackForPlaylist.id]
+        : [];
+    if (!name || targetIds.length === 0) return;
     const pl = await window.yusic.createPlaylist(name);
-    await window.yusic.addTracksToPlaylist(pl.id, [state.pendingTrackForPlaylist.id]);
-    showToast(`"${pl.name}" oluşturuldu ve şarkı eklendi.`, 'success');
+    await window.yusic.addTracksToPlaylist(pl.id, targetIds);
+    showToast(`"${pl.name}" oluşturuldu ve ${targetIds.length} şarkı eklendi.`, 'success');
     els.addPlNewName.value = '';
-    renderAddToPlaylistModalList();
+    if (state.pendingBulkPlaylistTrackIds) {
+      els.addPlDialog.close('confirm');
+    } else {
+      renderAddToPlaylistModalList();
+    }
   });
 
   els.btnPlayAll.addEventListener('click', () => {
@@ -4234,7 +4729,8 @@ function bindEvents() {
   });
 
   els.sortSelect.addEventListener('change', () => {
-    state.sortBy = els.sortSelect.value;
+    state.sortBy = els.sortSelect.value || 'recent';
+    saveSettingsPatch({ librarySortBy: state.sortBy }, true);
     renderMainView();
   });
 
@@ -4723,6 +5219,36 @@ function bindEvents() {
 
   els.btnSettingsSpDashboard.addEventListener('click', () => window.yusic.openSpotifyDashboard());
   els.btnSettingsOpenFolder.addEventListener('click', () => window.yusic.openMusicFolder());
+
+  els.btnDlOpenSpeedSettings?.addEventListener('click', () => {
+    state.viewTab = 'settings';
+    state.settingsTab = 'spotify';
+    renderAll();
+  });
+
+  els.dlSpeedLimitSlider?.addEventListener('input', () => {
+    const kbps = Math.max(0, Math.round(Number(els.dlSpeedLimitSlider.value) || 0));
+    saveSettingsPatch({ downloadSpeedLimitKbps: kbps }, false);
+    renderDownloadSpeedUI();
+  });
+
+  els.dlSpeedPresets?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-dl-kbps]');
+    if (!chip) return;
+    const kbps = Math.max(0, Math.round(Number(chip.dataset.dlKbps) || 0));
+    saveSettingsPatch({ downloadSpeedLimitKbps: kbps }, true);
+    renderDownloadSpeedUI();
+    showToast(`İndirme hız sınırı: ${formatDownloadRateLabel(kbps)}`, 'info');
+  });
+
+  els.dlFragmentsPresets?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-dl-fragments]');
+    if (!chip) return;
+    const frags = Math.min(8, Math.max(1, Math.round(Number(chip.dataset.dlFragments) || 4)));
+    saveSettingsPatch({ downloadConcurrentFragments: frags }, true);
+    renderDownloadSpeedUI();
+  });
+
   els.btnSettingsCheckUpdate.addEventListener('click', async () => {
     renderUpdateState();
     els.updateDialog.showModal();
@@ -5098,6 +5624,11 @@ function bindEvents() {
     }
   });
 
+  window.yusic.onFoldersUpdated?.((folders) => {
+    state.folders = folders || [];
+    renderMainView();
+  });
+
   window.yusic.onDownloadJobUpdated((job) => {
     if (!job) return;
     const prev = state.downloads.find((j) => j.id === job.id);
@@ -5196,11 +5727,12 @@ async function initApp() {
 
   const initData = await window.yusic.init();
   state.muzikDir = initData.muzikDir;
-  state.appVersion = initData.appVersion || '1.0.3';
+  state.appVersion = initData.appVersion || '1.0.5';
   state.isPackaged = Boolean(initData.isPackaged);
   state.serverUrl = initData.serverUrl;
   state.serverToken = initData.serverToken;
   state.playlists = initData.playlists || [];
+  state.folders = initData.folders || [];
   state.settings = {
     ...state.settings,
     ...(initData.settings || {}),
@@ -5213,6 +5745,8 @@ async function initApp() {
     },
     layout: sanitizeLayoutValues(initData.settings?.layout)
   };
+  state.sortBy = state.settings.librarySortBy || 'recent';
+  if (els.sortSelect) els.sortSelect.value = state.sortBy;
   state.trackSpeedOverrides = initData.trackSpeedOverrides || {};
   state.externalListPrefs = initData.externalListPrefs || {};
   state.spotifyAuth = initData.spotifyAuth || { connected: false, clientId: '', user: null };
@@ -5225,6 +5759,7 @@ async function initApp() {
   applyUiScale(state.settings.uiScale, false);
   applyLayout(state.settings.layout);
   renderEqUI();
+  renderDownloadSpeedUI();
 
   els.chkAutoPlaylist.checked = state.settings.autoCreatePlaylistOnDownload !== false;
   els.chkYtList.checked = state.settings.downloadYoutubePlaylistOnWatch !== false;

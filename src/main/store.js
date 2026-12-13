@@ -7,6 +7,7 @@ export const DEFAULT_SPOTIFY_CLIENT_ID = 'f7dab3d9716247db8368240742febbf5';
 export const DEFAULT_EQ_FREQUENCIES = Object.freeze([32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]);
 
 const VIEW_MODES = new Set(['list', 'compact', 'grid']);
+const SORT_MODES = new Set(['recent', 'title', 'artist', 'duration']);
 
 const DEFAULT_EQ = Object.freeze({
   enabled: false,
@@ -30,6 +31,9 @@ const DEFAULT_SETTINGS = Object.freeze({
   autoCreatePlaylistOnDownload: true,
   downloadYoutubePlaylistOnWatch: true,
   libraryViewMode: 'list',
+  librarySortBy: 'recent',
+  downloadSpeedLimitKbps: 0,
+  downloadConcurrentFragments: 4,
   uiScale: 1.0,
   eq: DEFAULT_EQ,
   layout: DEFAULT_LAYOUT
@@ -99,6 +103,7 @@ function createEmptyDb() {
   return {
     version: 1,
     playlists: [],
+    folders: [],
     settings: {
       ...DEFAULT_SETTINGS,
       eq: { ...DEFAULT_EQ, bands: [...DEFAULT_EQ.bands] },
@@ -169,6 +174,14 @@ export class YusicStore {
               trackIds: Array.isArray(p.trackIds) ? [...new Set(p.trackIds.map(String))] : []
             }))
           : [],
+        folders: Array.isArray(parsed?.folders)
+          ? parsed.folders.map((f) => ({
+              id: String(f.id || `fld_${crypto.randomBytes(6).toString('hex')}`),
+              name: String(f.name || 'Yeni Klasör'),
+              createdAt: Number(f.createdAt) || Date.now(),
+              trackIds: Array.isArray(f.trackIds) ? [...new Set(f.trackIds.map(String))] : []
+            }))
+          : [],
         settings: this._sanitizeSettings({ ...DEFAULT_SETTINGS, ...(parsed?.settings || {}) }),
         trackSpeedOverrides,
         externalListPrefs,
@@ -223,6 +236,9 @@ export class YusicStore {
           ? Boolean(next.downloadYoutubePlaylistOnWatch)
           : true,
       libraryViewMode: sanitizeViewMode(next.libraryViewMode, 'list'),
+      librarySortBy: SORT_MODES.has(next.librarySortBy) ? next.librarySortBy : 'recent',
+      downloadSpeedLimitKbps: clampInt(next.downloadSpeedLimitKbps, 0, 51200, 0),
+      downloadConcurrentFragments: clampInt(next.downloadConcurrentFragments, 1, 8, 4),
       uiScale: sanitizeUiScale(next.uiScale),
       eq: sanitizeEq(next.eq),
       layout: sanitizeLayout(next.layout)
@@ -331,6 +347,13 @@ export class YusicStore {
         changed = true;
       }
     }
+    for (const fld of this.data.folders || []) {
+      const next = fld.trackIds.filter((id) => id !== trackId);
+      if (next.length !== fld.trackIds.length) {
+        fld.trackIds = next;
+        changed = true;
+      }
+    }
     for (const pref of Object.values(this.data.externalListPrefs)) {
       if (Array.isArray(pref?.localTrackIds)) {
         const next = pref.localTrackIds.filter((id) => id !== trackId);
@@ -342,6 +365,82 @@ export class YusicStore {
     }
     if (changed) this.save();
     return changed;
+  }
+
+  _cloneFolder(f) {
+    return {
+      ...f,
+      trackIds: [...f.trackIds]
+    };
+  }
+
+  getFolders() {
+    return (this.data.folders || []).map((f) => this._cloneFolder(f));
+  }
+
+  createFolder(name) {
+    const clean = String(name || '').trim() || 'Yeni Klasör';
+    const folder = {
+      id: `fld_${crypto.randomBytes(6).toString('hex')}`,
+      name: clean,
+      createdAt: Date.now(),
+      trackIds: []
+    };
+    if (!Array.isArray(this.data.folders)) this.data.folders = [];
+    this.data.folders.push(folder);
+    this.save();
+    return this._cloneFolder(folder);
+  }
+
+  renameFolder(id, name) {
+    const clean = String(name || '').trim();
+    if (!clean) return null;
+    const fld = (this.data.folders || []).find((f) => f.id === id);
+    if (!fld) return null;
+    fld.name = clean;
+    this.save();
+    return this._cloneFolder(fld);
+  }
+
+  deleteFolder(id) {
+    const folders = this.data.folders || [];
+    const idx = folders.findIndex((f) => f.id === id);
+    if (idx === -1) return false;
+    folders.splice(idx, 1);
+    this.save();
+    return true;
+  }
+
+  addTracksToFolder(folderId, trackIds = [], { moveFromFolderId = null } = {}) {
+    const folders = this.data.folders || [];
+    const fld = folders.find((f) => f.id === folderId);
+    if (!fld) return null;
+    const cleanIds = [...new Set((trackIds || []).map(String).filter(Boolean))];
+    const existing = new Set(fld.trackIds);
+    for (const id of cleanIds) {
+      if (!existing.has(id)) {
+        existing.add(id);
+        fld.trackIds.push(id);
+      }
+    }
+    if (moveFromFolderId && moveFromFolderId !== folderId) {
+      const src = folders.find((f) => f.id === moveFromFolderId);
+      if (src) {
+        const moveSet = new Set(cleanIds);
+        src.trackIds = src.trackIds.filter((id) => !moveSet.has(id));
+      }
+    }
+    this.save();
+    return this.getFolders();
+  }
+
+  removeTracksFromFolder(folderId, trackIds = []) {
+    const fld = (this.data.folders || []).find((f) => f.id === folderId);
+    if (!fld) return this.getFolders();
+    const remSet = new Set((trackIds || []).map(String));
+    fld.trackIds = fld.trackIds.filter((id) => !remSet.has(id));
+    this.save();
+    return this.getFolders();
   }
 
   reorderPlaylistTracks(playlistId, orderedTrackIds) {

@@ -149,12 +149,13 @@ function killProcessTree(proc) {
 }
 
 export class DownloadManager extends EventEmitter {
-  constructor({ muzikDir, tmpDir, library, store, ytDlpPath, ffmpegPath, ffmpegDir, nodePath }) {
+  constructor({ muzikDir, tmpDir, library, store, spotifyAccount = null, ytDlpPath, ffmpegPath, ffmpegDir, nodePath }) {
     super();
     this.muzikDir = muzikDir;
     this.tmpDir = tmpDir;
     this.library = library;
     this.store = store;
+    this.spotifyAccount = spotifyAccount;
     this.ytDlpPath = ytDlpPath;
     this.ffmpegPath = ffmpegPath;
     this.ffmpegDir = ffmpegDir;
@@ -164,6 +165,20 @@ export class DownloadManager extends EventEmitter {
     this.queue = [];
     this.isProcessing = false;
     this.activeProc = null;
+  }
+
+  _buildSpeedAndFragmentArgs() {
+    const settings = typeof this.store?.getSettings === 'function' ? this.store.getSettings() : {};
+    const limitKbps = Math.max(0, Math.round(Number(settings?.downloadSpeedLimitKbps) || 0));
+    const fragments = Math.min(8, Math.max(1, Math.round(Number(settings?.downloadConcurrentFragments) || 4)));
+    const extra = [];
+    if (limitKbps > 0) {
+      extra.push('--limit-rate', `${limitKbps}K`);
+    }
+    if (fragments > 1) {
+      extra.push('--concurrent-fragments', String(fragments));
+    }
+    return extra;
   }
 
   _childEnv() {
@@ -394,6 +409,7 @@ export class DownloadManager extends EventEmitter {
     let printedFilePath = '';
     const args = [
       ...this._baseYtDlpArgs(),
+      ...this._buildSpeedAndFragmentArgs(),
       '--no-playlist',
       '-x',
       '--audio-format',
@@ -682,11 +698,38 @@ export class DownloadManager extends EventEmitter {
     return outputMp3;
   }
 
+  async _resolveSpotifyWithFallback(rawUrl) {
+    try {
+      return await resolveSpotifyUrl(rawUrl);
+    } catch (publicErr) {
+      const detected = detectMediaUrl(rawUrl);
+      if (
+        detected?.provider === 'spotify' &&
+        detected.kind === 'playlist' &&
+        this.spotifyAccount?.getStatus?.()?.connected &&
+        typeof this.spotifyAccount.getPlaylistTracks === 'function'
+      ) {
+        const res = await this.spotifyAccount.getPlaylistTracks(detected.id, { offset: 0, limit: 100 });
+        if (Array.isArray(res?.items) && res.items.length > 0) {
+          return {
+            type: 'playlist',
+            id: detected.id,
+            name: res.playlist?.name || 'Spotify Listesi',
+            coverUrl: res.playlist?.coverUrl || null,
+            tracks: res.items,
+            truncatedAt100: Boolean(res.hasMore)
+          };
+        }
+      }
+      throw publicErr;
+    }
+  }
+
   async _processSpotifyJob(job) {
-    job.message = 'Spotify bilgileri alınıyor...';
+    job.message = 'Spotify bilgileri alınıyor (YouTube ile eşleştirilecek)...';
     this._emitJob(job);
 
-    const resolved = await resolveSpotifyUrl(job.url);
+    const resolved = await this._resolveSpotifyWithFallback(job.url);
     if (job.cancelled) return;
 
     const isCollection = resolved.type === 'playlist' || resolved.type === 'album';
@@ -723,13 +766,19 @@ export class DownloadManager extends EventEmitter {
         fs.mkdirSync(trackTmpDir, { recursive: true });
 
         try {
-          const query = `${track.artist} - ${track.title} audio`;
-          const candidates = await this._searchYoutubeCandidates(query);
+          job.message = `YouTube'da aranıyor (${i + 1}/${resolved.tracks.length}): ${item.title}`;
+          this._emitJob(job);
+          let candidates = await this._searchYoutubeCandidates(`${track.artist} - ${track.title} audio`);
           if (job.cancelled) break;
 
-          const best = selectBestYouTubeCandidate(candidates, track);
+          let best = selectBestYouTubeCandidate(candidates, track);
           if (!best) {
-            throw new Error('Eşleşen ses kaynağı bulunamadı.');
+            candidates = await this._searchYoutubeCandidates(`${track.artist} ${track.title}`);
+            if (job.cancelled) break;
+            best = selectBestYouTubeCandidate(candidates, track);
+          }
+          if (!best) {
+            throw new Error("YouTube'da eşleşen ses kaynağı bulunamadı.");
           }
 
           const ytUrl =
@@ -739,7 +788,7 @@ export class DownloadManager extends EventEmitter {
               : `https://www.youtube.com/watch?v=${best.id}`);
 
           item.progress = 20;
-          job.message = `İndiriliyor (${i + 1}/${resolved.tracks.length}): ${item.title}`;
+          job.message = `YouTube'dan MP3 indiriliyor (${i + 1}/${resolved.tracks.length}): ${item.title}`;
           this._emitJob(job);
 
           const rawMp3 = await this._downloadSingleYoutubeToMp3({

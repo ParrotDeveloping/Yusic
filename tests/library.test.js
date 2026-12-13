@@ -113,4 +113,9 @@ test('LibraryManager scans metadata/covers and watches live folder changes', asy
   fs.unlinkSync(droppedMp3);
   const afterDelete = await deletedPromise;
   assert.equal(afterDelete.tracks.length, 2);
+
+  // includeExisting returns already-inside-muzik files without duplicating them
+  const existing = await library.importFiles([mp3Path], { includeExisting: true });
+  assert.equal(existing.length, 1);
+  assert.equal(existing[0].id, sezen.id);
 });

@@ -1,33 +1,37 @@
 :root {
   color-scheme: dark;
-  --bg-canvas: #060911;
-  --bg-panel: #0d1322;
-  --bg-surface: #131c31;
-  --bg-surface-hover: #1b2742;
-  --bg-elevated: #223152;
-  --bg-player: #070b14;
+  --bg-canvas: #070b14;
+  --bg-panel: #0d1424;
+  --bg-surface: #131e36;
+  --bg-surface-hover: #1b2a4a;
+  --bg-elevated: #22345a;
+  --bg-player: #090f1d;
 
-  --border-subtle: rgba(148, 163, 184, 0.14);
-  --border-strong: rgba(148, 163, 184, 0.28);
+  --border-subtle: rgba(148, 163, 184, 0.22);
+  --border-strong: rgba(125, 211, 252, 0.42);
 
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
 
   --accent: #3b82f6;
   --accent-bright: #38bdf8;
-  --accent-strong: #2563eb;
+  --accent-strong: #1d4ed8;
   --accent-soft: rgba(56, 189, 248, 0.16);
   --danger: #ef4444;
   --warning: #f59e0b;
 
-  --scrollbar-thumb: rgba(148, 163, 184, 0.34);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.36);
   --scrollbar-track: rgba(255, 255, 255, 0.04);
   --focus-ring: #38bdf8;
+  --icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'></polyline></svg>");
+  --icon-dash: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'><line x1='5' y1='12' x2='19' y2='12'></line></svg>");
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 14px;
+  --radius-sm: 9px;
+  --radius-md: 13px;
+  --radius-lg: 16px;
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --panel-shadow: 0 12px 32px rgba(2, 6, 23, 0.4);
 }
 
 *,
@@ -208,10 +212,11 @@ textarea:focus-visible {
 }
 
 .sidebar-card {
-  background: var(--bg-panel);
+  background: linear-gradient(180deg, rgba(19, 30, 54, 0.88) 0%, var(--bg-panel) 100%);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 12px;
+  box-shadow: var(--panel-shadow), var(--glass-highlight);
 }
 
 .sidebar-nav-card {
@@ -586,16 +591,24 @@ textarea:focus-visible {
   display: flex;
   align-items: flex-end;
   gap: 22px;
-  padding: 26px 28px 20px;
-  background: linear-gradient(180deg, #102a56 0%, rgba(13, 19, 34, 0.96) 100%);
+  padding: 26px 28px 22px;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.18), transparent 45%),
+    linear-gradient(180deg, #122d61 0%, rgba(13, 20, 36, 0.96) 100%);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .hero-header.is-playlist-hero {
-  background: linear-gradient(180deg, #17346d 0%, rgba(13, 19, 34, 0.96) 100%);
+  background:
+    radial-gradient(circle at 85% 15%, rgba(59, 130, 246, 0.24), transparent 48%),
+    linear-gradient(180deg, #183a7d 0%, rgba(13, 20, 36, 0.96) 100%);
 }
 
 .hero-header.is-liked-hero {
-  background: linear-gradient(180deg, #1d4ed8 0%, rgba(13, 19, 34, 0.96) 100%);
+  background:
+    radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.26), transparent 48%),
+    linear-gradient(180deg, #1d4ed8 0%, rgba(13, 20, 36, 0.96) 100%);
 }
 
 .hero-header--compact {
@@ -1201,6 +1214,285 @@ textarea:focus-visible {
   align-items: center;
   gap: 10px;
   padding: 0 12px;
+}
+
+.track-list-wrap.has-selection .track-table-head,
+.track-list-wrap.has-selection .track-row {
+  grid-template-columns: 34px 42px minmax(170px, 2.1fr) minmax(110px, 1.2fr) 56px 268px;
+}
+
+.track-row.is-selected,
+.track-card.is-selected {
+  background: rgba(56, 189, 248, 0.14);
+  outline: 1px solid rgba(56, 189, 248, 0.42);
+}
+
+/* Custom Accessible Checkbox per modern-web-guidance 'checkbox' */
+.track-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.yusic-checkbox {
+  --checkbox-size: 1.2em;
+  --checkbox-icon-size: 0.72em;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  inline-size: var(--checkbox-size);
+  aspect-ratio: 1;
+  margin: 0;
+  border-radius: 5px;
+  border: 2px solid var(--text-muted);
+  background: rgba(15, 23, 42, 0.65);
+  color: #06101f;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.yusic-checkbox:hover {
+  border-color: var(--accent-bright);
+}
+
+.yusic-checkbox::before {
+  content: "";
+  inline-size: var(--checkbox-icon-size);
+  aspect-ratio: 1;
+  background-color: #06101f;
+  mask: var(--checkbox-icon) no-repeat center / contain;
+  scale: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .yusic-checkbox::before {
+    transition: scale 140ms ease;
+  }
+}
+
+.yusic-checkbox:checked {
+  --checkbox-icon: var(--icon-check);
+  border-color: var(--accent-bright);
+  background: var(--accent-bright);
+}
+
+.yusic-checkbox:indeterminate {
+  --checkbox-icon: var(--icon-dash);
+  border-color: var(--accent-bright);
+  background: var(--accent-bright);
+}
+
+.yusic-checkbox:is(:checked, :indeterminate)::before {
+  scale: 1;
+}
+
+.yusic-checkbox:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.yusic-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* In-App Virtual Folders & Bulk Bar */
+.local-folders-section {
+  padding: 6px 28px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.local-folders-section[hidden] {
+  display: none;
+}
+
+.folder-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(19, 30, 54, 0.85);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--glass-highlight);
+}
+
+.folder-breadcrumb[hidden] {
+  display: none;
+}
+
+.folder-breadcrumb.is-drag-over {
+  border-color: var(--accent-bright);
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.folder-breadcrumb-sep {
+  color: var(--text-muted);
+}
+
+.folder-breadcrumb-name {
+  font-size: 14px;
+  color: var(--accent-bright);
+}
+
+.folder-breadcrumb-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.local-folders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 10px;
+}
+
+.folder-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, rgba(25, 38, 66, 0.82), rgba(16, 25, 45, 0.92));
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--glass-highlight);
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.folder-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(2, 6, 23, 0.35), var(--glass-highlight);
+}
+
+.folder-card.is-active {
+  border-color: var(--accent-bright);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.folder-card.is-drag-over {
+  border-color: var(--accent-bright);
+  background: rgba(56, 189, 248, 0.24);
+  transform: scale(1.02);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45);
+}
+
+.folder-card-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.folder-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(56, 189, 248, 0.15);
+  color: var(--accent-bright);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.folder-card-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.folder-card-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.folder-card-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bulk-selection-bar {
+  margin: 0 28px 10px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(24, 42, 78, 0.94);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--panel-shadow), var(--glass-highlight);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bulk-selection-bar[hidden] {
+  display: none;
+}
+
+.selection-count-label {
+  font-size: 13px;
+  color: var(--accent-bright);
+}
+
+.bulk-selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.select-control--sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.track-card-check-wrap {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+  background: rgba(7, 11, 20, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.track-card {
+  position: relative;
+}
+
+@media (forced-colors: active) {
+  .sidebar-card,
+  .settings-card,
+  .folder-card,
+  .bulk-selection-bar,
+  .track-card {
+    border: 1px solid CanvasText;
+  }
+  .yusic-checkbox::before {
+    background-color: CanvasText;
+  }
+  .track-row.is-playing,
+  .track-row.is-selected {
+    outline: 2px solid Highlight;
+  }
 }
 
 .track-table-head {

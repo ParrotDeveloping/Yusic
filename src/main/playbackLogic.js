@@ -5,7 +5,15 @@ export function clampSpeed(value) {
   return Math.round(clamped * 100) / 100;
 }
 
-export function createShuffledQueue(trackIds, currentTrackId = null) {
+function fisherYatesShuffle(arr, rng = Math.random) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function createShuffledQueue(trackIds, currentTrackId = null, { avoidFirstId = null, rng = Math.random } = {}) {
   const unique = [...new Set((trackIds || []).map(String))];
   if (unique.length <= 1) return unique;
 
@@ -13,15 +21,48 @@ export function createShuffledQueue(trackIds, currentTrackId = null) {
     ? unique.filter((id) => id !== currentTrackId)
     : unique.slice();
 
-  for (let i = rest.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
+  fisherYatesShuffle(rest, rng);
 
   if (currentTrackId && unique.includes(currentTrackId)) {
     return [currentTrackId, ...rest];
   }
+
+  if (avoidFirstId && rest.length > 1 && rest[0] === String(avoidFirstId)) {
+    const swapIdx = 1 + Math.floor(rng() * (rest.length - 1));
+    [rest[0], rest[swapIdx]] = [rest[swapIdx], rest[0]];
+  }
+
   return rest;
+}
+
+/**
+ * Spotify-style no-repeat shuffle bag:
+ * Places currentTrackId (if valid) first, followed by all unplayed tracks shuffled.
+ * Once all tracks have been played, starts a fresh shuffled cycle avoiding an immediate repeat.
+ */
+export function createRemainingShuffleQueue(
+  allTrackIds,
+  playedIds = [],
+  currentTrackId = null,
+  { rng = Math.random } = {}
+) {
+  const unique = [...new Set((allTrackIds || []).map(String))];
+  if (unique.length <= 1) return unique;
+
+  const playedSet = playedIds instanceof Set ? playedIds : new Set((playedIds || []).map(String));
+  const curId = currentTrackId && unique.includes(String(currentTrackId)) ? String(currentTrackId) : null;
+
+  const unplayed = unique.filter((id) => id !== curId && !playedSet.has(id));
+  if (unplayed.length === 0) {
+    // Cycle complete — start fresh cycle; avoid repeating curId right away when no track is anchored
+    if (curId) {
+      return createShuffledQueue(unique, curId, { rng });
+    }
+    return createShuffledQueue(unique, null, { avoidFirstId: null, rng });
+  }
+
+  fisherYatesShuffle(unplayed, rng);
+  return curId ? [curId, ...unplayed] : unplayed;
 }
 
 export function getNextIndex(queueLen, currentIndex, repeatMode = 'off', isManual = false) {
