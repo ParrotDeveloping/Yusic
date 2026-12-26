@@ -1,0 +1,45 @@
+# Maintainer: ParrotDeveloping
+pkgname=yusic
+pkgver=1.0.5
+pkgrel=1
+pkgdesc='Yusic - Masaüstü Müzik Çalar, Spotify Akış ve MP3 İndirici (Arch Linux)'
+arch=('x86_64')
+url='https://github.com/ParrotDeveloping/Yusic'
+license=('custom')
+depends=(
+  'ffmpeg'
+  'yt-dlp'
+  'gtk3'
+  'nss'
+  'alsa-lib'
+  'libxss'
+  'libnotify'
+  'xdg-utils'
+  'at-spi2-core'
+  'libsecret'
+)
+optdepends=(
+  'nodejs: yt-dlp JS runtime desteği'
+)
+options=('!strip' '!debug')
+
+package() {
+  local _unpacked="${YUSIC_UNPACKED_DIR:-${startdir}/linux-unpacked}"
+  if [[ ! -d "${_unpacked}" ]]; then
+    echo "ERROR: Unpacked Electron directory not found: ${_unpacked}" >&2
+    return 1
+  fi
+
+  install -dm755 "${pkgdir}/opt/yusic"
+  cp -a "${_unpacked}/." "${pkgdir}/opt/yusic/"
+
+  chmod 755 "${pkgdir}/opt/yusic/yusic"
+  if [[ -f "${pkgdir}/opt/yusic/chrome-sandbox" ]]; then
+    chmod 4755 "${pkgdir}/opt/yusic/chrome-sandbox"
+  fi
+
+  install -Dm755 "${startdir}/yusic.sh" "${pkgdir}/usr/bin/yusic"
+  install -Dm644 "${startdir}/yusic.desktop" "${pkgdir}/usr/share/applications/yusic.desktop"
+  install -Dm644 "${startdir}/icon.png" "${pkgdir}/usr/share/icons/hicolor/256x256/apps/yusic.png"
+  install -Dm644 "${startdir}/icon.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/yusic.svg"
+}

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Yusic
+GenericName=Music Player
+Comment=Masaüstü Müzik Çalar ve İndirici
+Exec=/usr/bin/yusic %U
+Icon=yusic
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=Yusic

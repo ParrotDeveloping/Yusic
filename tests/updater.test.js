@@ -207,3 +207,61 @@ test('initRuntimePaths separates packaged user data/music safely and restores de
   assert.equal(dev.muzikDir, path.join(ROOT_DIR, 'muzik'));
   assert.equal(getRuntimePaths().isPackaged, false);
 });
+
+test('UpdateManager checks arch-v* releases on packaged Linux and opens .pkg.tar.zst externally', async () => {
+  const requestedUrls = [];
+  const opened = [];
+  const mockArchFetch = async (url) => {
+    requestedUrls.push(url);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [
+        {
+          tag_name: 'v1.0.9',
+          draft: false,
+          name: 'Yusic v1.0.9 (Windows)',
+          html_url: 'https://github.com/ParrotDeveloping/Yusic/releases/tag/v1.0.9',
+          assets: [
+            {
+              name: 'Yusic-Setup-1.0.9.exe',
+              browser_download_url: 'https://github.com/ParrotDeveloping/Yusic/releases/download/v1.0.9/Yusic-Setup-1.0.9.exe'
+            }
+          ]
+        },
+        {
+          tag_name: 'arch-v1.0.6',
+          draft: false,
+          name: 'Yusic arch-v1.0.6 (Arch Linux)',
+          body: 'Arch Linux güncellemesi.',
+          html_url: 'https://github.com/ParrotDeveloping/Yusic/releases/tag/arch-v1.0.6',
+          assets: [
+            {
+              name: 'yusic-1.0.6-1-x86_64.pkg.tar.zst',
+              browser_download_url: 'https://github.com/ParrotDeveloping/Yusic/releases/download/arch-v1.0.6/yusic-1.0.6-1-x86_64.pkg.tar.zst'
+            }
+          ]
+        }
+      ]
+    };
+  };
+
+  const mgr = new UpdateManager({
+    currentVersion: '1.0.5',
+    isPackaged: true,
+    platform: 'linux',
+    openExternalFn: async (u) => opened.push(u),
+    fetchImpl: mockArchFetch
+  });
+
+  const st = await mgr.checkForUpdates();
+  assert.match(requestedUrls[0], /\/releases\?per_page=20$/);
+  assert.equal(st.status, 'available');
+  assert.equal(st.latestVersion, '1.0.6');
+  assert.match(st.downloadUrl, /yusic-1\.0\.6-1-x86_64\.pkg\.tar\.zst$/);
+
+  const dl = await mgr.downloadUpdate();
+  assert.equal(dl.openedExternal, true);
+  assert.equal(opened.length, 1);
+  assert.match(opened[0], /yusic-1\.0\.6-1-x86_64\.pkg\.tar\.zst$/);
+});

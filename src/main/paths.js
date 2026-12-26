@@ -73,9 +73,12 @@ export function ensureAppDirs() {
   }
 }
 
+const BIN_EXT = process.platform === 'win32' ? '.exe' : '';
+
 function whereFirst(cmdName) {
+  const locator = process.platform === 'win32' ? 'where.exe' : 'which';
   try {
-    const out = execFileSync('where.exe', [cmdName], {
+    const out = execFileSync(locator, [cmdName], {
       encoding: 'utf8',
       windowsHide: true,
       timeout: 3000
@@ -91,18 +94,21 @@ function whereFirst(cmdName) {
 }
 
 export function resolveYtDlp() {
-  const bundledExe = path.join(runtime.bundledBinDir, 'yt-dlp.exe');
-  if (fs.existsSync(bundledExe)) return bundledExe;
-  const venvExe = path.join(ROOT_DIR, '.venv', 'Scripts', 'yt-dlp.exe');
-  if (fs.existsSync(venvExe)) return venvExe;
-  const binExe = path.join(ROOT_DIR, 'bin', 'yt-dlp.exe');
-  if (fs.existsSync(binExe)) return binExe;
+  const bundledBin = path.join(runtime.bundledBinDir, `yt-dlp${BIN_EXT}`);
+  if (fs.existsSync(bundledBin)) return bundledBin;
+  const venvBin =
+    process.platform === 'win32'
+      ? path.join(ROOT_DIR, '.venv', 'Scripts', 'yt-dlp.exe')
+      : path.join(ROOT_DIR, '.venv', 'bin', 'yt-dlp');
+  if (fs.existsSync(venvBin)) return venvBin;
+  const localBin = path.join(ROOT_DIR, 'bin', `yt-dlp${BIN_EXT}`);
+  if (fs.existsSync(localBin)) return localBin;
   return whereFirst('yt-dlp');
 }
 
 export function resolveFfmpeg() {
-  const bundledExe = path.join(runtime.bundledBinDir, 'ffmpeg.exe');
-  const ffmpegPath = fs.existsSync(bundledExe) ? bundledExe : whereFirst('ffmpeg');
+  const bundledBin = path.join(runtime.bundledBinDir, `ffmpeg${BIN_EXT}`);
+  const ffmpegPath = fs.existsSync(bundledBin) ? bundledBin : whereFirst('ffmpeg');
   if (!ffmpegPath) return { ffmpegPath: null, ffmpegDir: null };
   return {
     ffmpegPath,
@@ -111,18 +117,25 @@ export function resolveFfmpeg() {
 }
 
 export function resolveFfprobe() {
-  const bundledExe = path.join(runtime.bundledBinDir, 'ffprobe.exe');
-  if (fs.existsSync(bundledExe)) return bundledExe;
+  const bundledBin = path.join(runtime.bundledBinDir, `ffprobe${BIN_EXT}`);
+  if (fs.existsSync(bundledBin)) return bundledBin;
   return whereFirst('ffprobe');
 }
 
 export function resolveNode() {
   const fromPath = whereFirst('node');
   if (fromPath && fs.existsSync(fromPath)) return fromPath;
-  const standard = 'C:\\Program Files\\nodejs\\node.exe';
-  if (fs.existsSync(standard)) return standard;
-  const x86 = 'C:\\Program Files (x86)\\nodejs\\node.exe';
-  if (fs.existsSync(x86)) return x86;
+  if (process.platform === 'win32') {
+    const standard = 'C:\\Program Files\\nodejs\\node.exe';
+    if (fs.existsSync(standard)) return standard;
+    const x86 = 'C:\\Program Files (x86)\\nodejs\\node.exe';
+    if (fs.existsSync(x86)) return x86;
+  } else {
+    const usrBin = '/usr/bin/node';
+    if (fs.existsSync(usrBin)) return usrBin;
+    const usrLocalBin = '/usr/local/bin/node';
+    if (fs.existsSync(usrLocalBin)) return usrLocalBin;
+  }
   return null;
 }
 

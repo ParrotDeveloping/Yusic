@@ -1,0 +1,127 @@
+name: Build, Test and Release Yusic (Arch Linux)
+
+on:
+  push:
+    tags:
+      - 'arch-v*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish separate Arch Linux GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'GitHub Release tag (must start with arch-v)'
+        required: false
+        default: 'arch-v1.0.5'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  arch-linux:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+
+    steps:
+      - name: Install Arch Linux build, runtime & test dependencies
+        run: |
+          pacman -Syu --noconfirm \
+            git nodejs npm ffmpeg yt-dlp \
+            xorg-server-xvfb gtk3 nss alsa-lib libxss libnotify \
+            xdg-utils at-spi2-core libsecret dbus mesa github-cli
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run unit tests on Arch Linux
+        run: npm test
+
+      - name: Build Linux unpacked Electron app
+        run: npm run dist:linux:dir
+
+      - name: Build native Arch Linux package (.pkg.tar.zst) with makepkg
+        run: |
+          set -euo pipefail
+          id -u builder >/dev/null 2>&1 || useradd -m builder
+          rm -rf /tmp/yusic-pkg "${GITHUB_WORKSPACE}/dist-arch"
+          mkdir -p /tmp/yusic-pkg "${GITHUB_WORKSPACE}/dist-arch"
+
+          cp packaging/arch/PKGBUILD /tmp/yusic-pkg/PKGBUILD
+          cp packaging/arch/yusic.desktop /tmp/yusic-pkg/yusic.desktop
+          cp packaging/arch/yusic.sh /tmp/yusic-pkg/yusic.sh
+          cp assets/icon.png /tmp/yusic-pkg/icon.png
+          cp assets/icon.svg /tmp/yusic-pkg/icon.svg
+          sed -i 's/\r$//' /tmp/yusic-pkg/PKGBUILD /tmp/yusic-pkg/yusic.desktop /tmp/yusic-pkg/yusic.sh
+          chmod 755 /tmp/yusic-pkg/yusic.sh
+          chown -R builder:builder /tmp/yusic-pkg
+
+          su - builder -c "cd /tmp/yusic-pkg && YUSIC_UNPACKED_DIR='${GITHUB_WORKSPACE}/dist/linux-unpacked' makepkg -f --noconfirm"
+
+          cp /tmp/yusic-pkg/yusic-*.pkg.tar.zst "${GITHUB_WORKSPACE}/dist-arch/"
+          cp /tmp/yusic-pkg/PKGBUILD "${GITHUB_WORKSPACE}/dist-arch/PKGBUILD"
+          (cd "${GITHUB_WORKSPACE}/dist-arch" && sha256sum yusic-*.pkg.tar.zst PKGBUILD > SHA256SUMS.txt)
+          ls -lh "${GITHUB_WORKSPACE}/dist-arch"
+
+      - name: Install .pkg.tar.zst via pacman and run packaged smoke test
+        run: |
+          set -euo pipefail
+          pacman -U --noconfirm dist-arch/yusic-*.pkg.tar.zst
+          pacman -Qi yusic
+          test -x /usr/bin/yusic
+          test -f /usr/share/applications/yusic.desktop
+          test -f /usr/share/icons/hicolor/256x256/apps/yusic.png
+          test -f /usr/share/icons/hicolor/scalable/apps/yusic.svg
+
+          su - builder -c 'mkdir -p "$HOME/Music" && dbus-run-session -- xvfb-run -a /usr/bin/yusic --smoke-test --no-sandbox --disable-gpu' | tee /tmp/arch-smoke.log
+          grep -q '"ok": true' /tmp/arch-smoke.log
+          grep -q '"isPackaged": true' /tmp/arch-smoke.log
+
+      - name: Upload Arch Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: yusic-arch-linux
+          path: dist-arch/*
+
+      - name: Publish separate Arch Linux GitHub Release
+        if: startsWith(github.ref, 'refs/tags/arch-v') || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/arch-v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ inputs.release_tag }}"
+          fi
+          PKG_FILE=$(basename "$(ls dist-arch/yusic-*.pkg.tar.zst | head -n 1)")
+          NOTES=$(cat <<EOF
+          ## Yusic ${TAG} (Arch Linux)
+
+          Windows sürümünden tamamen bağımsız **Arch Linux x86_64** yerel paketidir. Windows \`Latest\` sürümünü ve otomatik güncelleyiciyi etkilemez.
+
+          ### Kurulum
+          \`\`\`bash
+          sudo pacman -U ${PKG_FILE}
+          \`\`\`
+
+          \`ffmpeg\` ve \`yt-dlp\` bağımlılıkları Arch Linux depolarından \`pacman\` tarafından otomatik olarak kurulur. Uygulama Wayland / X11 ortamlarını \`--ozone-platform-hint=auto\` ile otomatik algılar.
+
+          ### Doğrulama
+          - Birim testleri (\`npm test\`), \`makepkg\` paketlemesi, \`pacman -U\` kurulumu ve \`xvfb-run\` ile paketlenmiş smoke test GitHub Actions üzerinde gerçek \`archlinux:base-devel\` konteynerinde çalıştırılıp doğrulanmıştır.
+          EOF
+          )
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist-arch/yusic-*.pkg.tar.zst dist-arch/PKGBUILD dist-arch/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" dist-arch/yusic-*.pkg.tar.zst dist-arch/PKGBUILD dist-arch/SHA256SUMS.txt \
+              --title "Yusic ${TAG} (Arch Linux)" \
+              --latest=false \
+              --notes "${NOTES}"
+          fi

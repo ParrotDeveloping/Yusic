@@ -12,11 +12,13 @@ export const GITHUB_OWNER = 'ParrotDeveloping';
 export const GITHUB_REPO = 'Yusic';
 export const RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 const LATEST_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+const RELEASES_LIST_API_URL = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=20`;
 
 export class UpdateManager extends EventEmitter {
   constructor({
     currentVersion = '1.0.1',
     isPackaged = false,
+    platform = process.platform,
     openExternalFn = null,
     autoUpdaterImpl = null,
     autoInstallDelayMs = 300,
@@ -24,8 +26,12 @@ export class UpdateManager extends EventEmitter {
   } = {}) {
     super();
     this.isPackaged = Boolean(isPackaged);
+    this.platform = platform;
     this.openExternalFn = openExternalFn;
     this.autoUpdaterImpl = autoUpdaterImpl;
+    this.supportsInAppAutoUpdate = Boolean(
+      this.isPackaged && (this.autoUpdaterImpl || this.platform !== 'linux' || process.env.APPIMAGE)
+    );
     this.autoInstallDelayMs = Math.max(0, Number(autoInstallDelayMs) || 0);
     this.fetchImpl = fetchImpl;
     this._au = null;
@@ -159,7 +165,7 @@ export class UpdateManager extends EventEmitter {
         progress: 100,
         error: null
       });
-      if (this._autoInstallOnDownload && this.isPackaged) {
+      if (this._autoInstallOnDownload && this.supportsInAppAutoUpdate) {
         this._autoInstallOnDownload = false;
         if (this.autoInstallDelayMs <= 0) {
           this.installUpdate();
@@ -196,7 +202,7 @@ export class UpdateManager extends EventEmitter {
       return this.getState();
     }
 
-    if (this.isPackaged) {
+    if (this.supportsInAppAutoUpdate) {
       this._patchState({ status: 'checking', error: null });
       try {
         const au = await this._ensureAutoUpdater();
@@ -212,10 +218,13 @@ export class UpdateManager extends EventEmitter {
       return this.getState();
     }
 
-    // Development mode: check GitHub Releases REST API directly
+    const isLinuxPackaged = this.isPackaged && this.platform === 'linux';
+    const apiUrl = isLinuxPackaged ? RELEASES_LIST_API_URL : LATEST_API_URL;
+
+    // Development mode or packaged Linux (Arch pkg): check GitHub Releases REST API directly
     this._patchState({ status: 'checking', error: null });
     try {
-      const res = await this.fetchImpl(LATEST_API_URL, {
+      const res = await this.fetchImpl(apiUrl, {
         headers: {
           Accept: 'application/vnd.github+json',
           'User-Agent': `Yusic/${this.state.currentVersion}`
@@ -238,11 +247,41 @@ export class UpdateManager extends EventEmitter {
         throw new Error(`GitHub API HTTP ${res.status}`);
       }
 
-      const data = await res.json();
-      const latestVersion = normalizeVersion(data?.tag_name);
-      const setupAsset = Array.isArray(data?.assets)
-        ? data.assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'))
-        : null;
+      const payload = await res.json();
+      let data = payload;
+
+      if (isLinuxPackaged) {
+        const releases = Array.isArray(payload) ? payload : [];
+        const archRelease = releases.find(
+          (r) => !r?.draft && String(r?.tag_name || '').toLowerCase().startsWith('arch-v')
+        );
+        if (!archRelease) {
+          return this._patchState({
+            status: 'not-available',
+            latestVersion: this.state.currentVersion,
+            releaseName: null,
+            releaseNotes: '',
+            releaseUrl: RELEASES_URL,
+            downloadUrl: null,
+            error: null,
+            lastCheckedAt: Date.now()
+          });
+        }
+        data = archRelease;
+      }
+
+      const rawTag = String(data?.tag_name || '');
+      const latestVersion = normalizeVersion(
+        isLinuxPackaged ? rawTag.replace(/^arch-/i, '') : rawTag
+      );
+      const assets = Array.isArray(data?.assets) ? data.assets : [];
+      const setupAsset = isLinuxPackaged
+        ? assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.pkg.tar.zst')) ||
+          assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.appimage'))
+        : (this.platform === 'linux'
+            ? assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.pkg.tar.zst'))
+            : null) ||
+          assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.exe'));
       const isNewer = isNewerVersion(latestVersion, this.state.currentVersion);
 
       if (!isNewer) {
@@ -278,7 +317,7 @@ export class UpdateManager extends EventEmitter {
 
   async downloadUpdate({ autoInstall = false } = {}) {
     if (this.state.status === 'downloaded') {
-      if (autoInstall && this.isPackaged) {
+      if (autoInstall && this.supportsInAppAutoUpdate) {
         return { alreadyDownloaded: true, installed: this.installUpdate(), state: this.getState() };
       }
       return { alreadyDownloaded: true, state: this.getState() };
@@ -294,7 +333,7 @@ export class UpdateManager extends EventEmitter {
       return { skipped: true, reason: 'already-up-to-date', state: this.getState() };
     }
 
-    if (!this.isPackaged) {
+    if (!this.supportsInAppAutoUpdate) {
       const target = this.state.downloadUrl || this.state.releaseUrl || RELEASES_URL;
       if (this.openExternalFn) {
         await this.openExternalFn(target);

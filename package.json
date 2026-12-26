@@ -14,7 +14,8 @@
     "smoke": "electron . --smoke-test",
     "icon": "node scripts/generate-icon.js",
     "prepare:bin": "node scripts/prepare-binaries.js",
-    "dist": "node scripts/generate-icon.js && node scripts/prepare-binaries.js && electron-builder --win nsis --publish never"
+    "dist": "node scripts/generate-icon.js && node scripts/prepare-binaries.js && electron-builder --win nsis --publish never",
+    "dist:linux:dir": "node scripts/generate-icon.js && electron-builder --linux dir --x64 --publish never"
   },
   "dependencies": {
     "chokidar": "^4.0.3",
@@ -36,22 +37,30 @@
       "assets/**/*",
       "package.json"
     ],
-    "extraResources": [
-      {
-        "from": "build-bin",
-        "to": "bin",
-        "filter": [
-          "*.exe"
-        ]
-      }
-    ],
     "win": {
+      "extraResources": [
+        {
+          "from": "build-bin",
+          "to": "bin",
+          "filter": [
+            "*.exe"
+          ]
+        }
+      ],
       "target": [
         "nsis"
       ],
       "icon": "assets/icon.ico",
       "verifyUpdateCodeSignature": false,
       "artifactName": "Yusic-Setup-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "assets/icon.png",
+      "category": "AudioVideo;Audio;Player;",
+      "executableName": "yusic"
     },
     "nsis": {
       "oneClick": true,

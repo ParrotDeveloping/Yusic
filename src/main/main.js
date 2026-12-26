@@ -40,7 +40,7 @@ function broadcast(channel, payload) {
 }
 
 function ensurePackagedMusicShortcut(paths) {
-  if (!paths.isPackaged || !paths.exeDir) return;
+  if (process.platform !== 'win32' || !paths.isPackaged || !paths.exeDir) return;
   try {
     const shortcutPath = path.join(paths.exeDir, 'Müzik Klasörü.lnk');
     shell.writeShortcutLink(shortcutPath, 'update', {
