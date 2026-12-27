@@ -95,6 +95,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
           if [[ "${GITHUB_REF}" == refs/tags/arch-v* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
@@ -117,10 +118,11 @@ jobs:
           - Birim testleri (\`npm test\`), \`makepkg\` paketlemesi, \`pacman -U\` kurulumu ve \`xvfb-run\` ile paketlenmiş smoke test GitHub Actions üzerinde gerçek \`archlinux:base-devel\` konteynerinde çalıştırılıp doğrulanmıştır.
           EOF
           )
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist-arch/yusic-*.pkg.tar.zst dist-arch/PKGBUILD dist-arch/SHA256SUMS.txt --clobber
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist-arch/yusic-*.pkg.tar.zst dist-arch/PKGBUILD dist-arch/SHA256SUMS.txt --repo "${GITHUB_REPOSITORY}" --clobber
           else
             gh release create "${TAG}" dist-arch/yusic-*.pkg.tar.zst dist-arch/PKGBUILD dist-arch/SHA256SUMS.txt \
+              --repo "${GITHUB_REPOSITORY}" \
               --title "Yusic ${TAG} (Arch Linux)" \
               --latest=false \
               --notes "${NOTES}"
